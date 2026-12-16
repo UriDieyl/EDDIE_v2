@@ -1,6 +1,6 @@
-; Script đóng gói bộ cài đặt Windows chuyên nghiệp cho EDDIE Assistant v5 (Inno Setup 6)
+; Script đóng gói bộ cài đặt Windows chuyên nghiệp cho EDDIE Assistant v6 (Inno Setup 6)
 #ifndef AppVersion
-  #define AppVersion "5.0.0"
+  #define AppVersion "6.0.0"
 #endif
 
 [Setup]

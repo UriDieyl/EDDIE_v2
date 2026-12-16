@@ -1,10 +1,10 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-title EDDIE Assistant v5 - Tao Bo Cai Dat Windows (Setup.exe)
+title EDDIE Assistant v6 - Tao Bo Cai Dat Windows (Setup.exe)
 
 echo ============================================================
-echo   EDDIE ASSISTANT v5 - DONG GOI BO CAI DAT WINDOWS CHUYEN NGHIEP
+echo   EDDIE ASSISTANT v6 - PHAN HOI TUC THI, YOUTUBE & GAME TFT
 echo ============================================================
 echo.
 
@@ -53,7 +53,6 @@ if exist "%ProgramFiles%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles%\Inno Se
 if exist "%LocalAppData%\Programs\Inno Setup 6\ISCC.exe" set "ISCC=%LocalAppData%\Programs\Inno Setup 6\ISCC.exe"
 
 if not defined ISCC (
-    echo Dang tu dong cai Inno Setup 6 qua winget...
     winget install -e --id JRSoftware.InnoSetup --silent --accept-package-agreements --accept-source-agreements >nul 2>nul
     if exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
     if exist "%LocalAppData%\Programs\Inno Setup 6\ISCC.exe" set "ISCC=%LocalAppData%\Programs\Inno Setup 6\ISCC.exe"
@@ -66,13 +65,11 @@ if defined ISCC (
         copy /Y "installer_out\EDDIEAssistant_Setup.exe" "EDDIEAssistant_Setup.exe" >nul
         echo.
         echo ============================================================
-        echo   THANH CONG! Da tao xong bo cai dat: EDDIEAssistant_Setup.exe
-        echo   Hay nhap dup EDDIEAssistant_Setup.exe de cai vao Windows!
+        echo   THANH CONG! Da tao xong: EDDIEAssistant_Setup.exe (v6.0.0)
         echo ============================================================
     )
 ) else (
-    echo [Thong bao] Chua co Inno Setup tren may nen chi tao file EDDIEAssistant.exe.
-    echo Ban co the tai len GitHub Actions de tu dong xuat EDDIEAssistant_Setup.exe!
+    echo [Thong bao] Chua co Inno Setup tren may nen chi tao EDDIEAssistant.exe.
 )
 echo.
 pause

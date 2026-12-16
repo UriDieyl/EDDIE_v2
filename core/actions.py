@@ -1,4 +1,9 @@
-"""Bộ thực thi tác vụ hệ thống Windows, ưu tiên Shortcut cài sẵn trên máy, UI Automation và quản lý file."""
+"""Bộ thực thi tác vụ Windows v6:
+- Ưu tiên mở Shortcut cài đặt trên máy trước web.
+- YouTube thông minh: Quét lịch sử xem & danh sách phát trên trình duyệt để phát đúng video bạn hay bật nhất,
+  tùy chọn mở trong cửa sổ ứng dụng độc lập (--app=) tách biệt với các tab Edge/Chrome.
+- Đầy đủ điều khiển hệ thống, UI Automation, quản lý & sửa file có backup .bak.
+"""
 
 import ctypes
 import json
@@ -23,6 +28,7 @@ except ImportError:
 
 from core.app_index import InstalledAppIndex
 from core.config_manager import ConfigManager
+from core.context_scanner import BrowserYouTubeScanner
 
 PROTECTED_PROCESSES = {
     "system",
@@ -54,9 +60,15 @@ VK_VOLUME_UP = 0xAF
 
 
 class ActionExecutor:
-    def __init__(self, config: ConfigManager, app_index: Optional[InstalledAppIndex] = None) -> None:
+    def __init__(
+        self,
+        config: ConfigManager,
+        app_index: Optional[InstalledAppIndex] = None,
+        yt_scanner: Optional[BrowserYouTubeScanner] = None,
+    ) -> None:
         self.config = config
         self.app_index = app_index or InstalledAppIndex()
+        self.yt_scanner = yt_scanner or BrowserYouTubeScanner()
         pyautogui.FAILSAFE = True
 
     @staticmethod
@@ -67,6 +79,35 @@ class ActionExecutor:
             return f"Đã mở ứng dụng cài đặt trên máy: {disp_name}."
         os.startfile(target)
         return f"Đã mở ứng dụng (Shortcut): {disp_name}."
+
+    @staticmethod
+    def _find_chromium_exe() -> Optional[str]:
+        """Tìm Chrome hoặc Edge để mở URL dưới dạng cửa sổ ứng dụng riêng (--app=URL)."""
+        candidates = [
+            shutil.which("chrome"),
+            shutil.which("msedge"),
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        ]
+        for cand in candidates:
+            if cand and Path(cand).exists():
+                return cand
+        return None
+
+    def _open_url_smart(self, url: str, prefer_app_window: bool = False) -> bool:
+        """Mở URL trong cửa sổ ứng dụng độc lập (--app=) nếu bật tùy chọn, ngược lại mở trình duyệt mặc định."""
+        if prefer_app_window and os.name == "nt":
+            exe = self._find_chromium_exe()
+            if exe:
+                try:
+                    subprocess.Popen([exe, f"--app={url}"])
+                    return True
+                except OSError:
+                    pass
+        webbrowser.open(url)
+        return False
 
     @staticmethod
     def _find_local_program_exe(query: str) -> Optional[Path]:
@@ -103,7 +144,6 @@ class ActionExecutor:
         if not key:
             return None
 
-        # 1. Đường dẫn trực tiếp
         direct_path = Path(raw).expanduser()
         if direct_path.exists():
             try:
@@ -112,7 +152,6 @@ class ActionExecutor:
             except OSError as exc:
                 return f"Lỗi khi mở '{direct_path}': {exc}"
 
-        # 2. Cấu hình ứng dụng người dùng tự khai báo trong config['apps']
         apps_map: Dict[str, str] = self.config.get("apps", {})
         mapped = apps_map.get(key)
         if mapped:
@@ -133,7 +172,7 @@ class ActionExecutor:
                 except OSError as exc:
                     return f"Lỗi khi mở '{raw}': {exc}"
 
-        # 3. ƯU TIÊN SHORTCUT TRÊN MÁY (.lnk / Desktop / Start Menu / Taskbar / Windows Apps)
+        # Ưu tiên Shortcut cài sẵn trên máy trước khi mở web
         shortcut_entry = self.app_index.find_best_match(raw, fuzzy_cutoff=0.78)
         if shortcut_entry is not None:
             try:
@@ -141,7 +180,6 @@ class ActionExecutor:
             except OSError as exc:
                 return f"Lỗi khi mở shortcut '{shortcut_entry[0]}': {exc}"
 
-        # 4. Tìm trong PATH hoặc %LOCALAPPDATA%\Programs
         which_exe = shutil.which(raw) or shutil.which(f"{raw}.exe")
         if which_exe:
             try:
@@ -158,7 +196,6 @@ class ActionExecutor:
             except OSError as exc:
                 return f"Lỗi khi mở '{local_exe.stem}': {exc}"
 
-        # 5. Dự phòng: Mở qua trình duyệt nếu không cài app trên máy
         websites_map: Dict[str, str] = self.config.get("websites", {})
         if key in websites_map:
             return self.open_web(websites_map[key])
@@ -179,11 +216,16 @@ class ActionExecutor:
             return res
         return (
             f"Không tìm thấy phần mềm hay shortcut nào tên '{raw}' trên máy.\n"
-            f"Mẹo: Nếu vừa mới cài phần mềm, hãy nói 'cập nhật danh sách ứng dụng' hoặc mở 'mở web {raw}'."
+            f"Mẹo: Nói 'cập nhật danh sách ứng dụng' nếu mới cài, hoặc nói 'mở web {raw}'."
         )
 
+    # ------------------------------------------------------------------
+    # YouTube thông minh: Quét lịch sử xem & playlist để mở đúng video hay bật nhất
+    # ------------------------------------------------------------------
     def open_youtube_search(self, query: str) -> str:
         clean = query.strip().strip(".,!?\"'")
+        prefer_app = bool(self.config.get("youtube_open_in_app_window", True))
+
         if not clean or clean.lower() in {"video", "clip", "1 video", "một video"}:
             yt_shortcut = self.app_index.find_best_match("youtube", fuzzy_cutoff=0.9)
             if yt_shortcut is not None:
@@ -191,14 +233,43 @@ class ActionExecutor:
                     return self._launch_index_entry(yt_shortcut)
                 except OSError:
                     pass
-            return self.open_web("https://www.youtube.com")
+            self._open_url_smart("https://www.youtube.com", prefer_app_window=prefer_app)
+            return "Đã mở YouTube."
 
+        # Bước 1: Quét lịch sử xem & danh sách phát cục bộ trên máy để tìm video bạn hay bật nhất
+        if self.config.get("allow_browser_history_scan", True):
+            best = self.yt_scanner.find_best_watched_video(clean)
+            if best is not None:
+                url = best["url"]
+                title = best["title"]
+                visits = best.get("visit_count", 1)
+                self._open_url_smart(url, prefer_app_window=prefer_app)
+                source_tag = "danh sách đã lưu & lịch sử" if best.get("bookmarked") else f"lịch sử xem ({visits} lần)"
+                return f'Đã tìm thấy trong {source_tag} và mở ngay video: "{title}".'
+
+        # Bước 2: Nếu chưa có trong lịch sử máy -> tự tìm video khớp nhất trên YouTube để phát thẳng
+        top_online = self.yt_scanner.resolve_top_youtube_online(clean)
+        if top_online is not None:
+            vid_url, vid_title = top_online
+            self._open_url_smart(vid_url, prefer_app_window=prefer_app)
+            return f'Chưa thấy trong lịch sử xem, đã tự mở video khớp nhất trên YouTube: "{vid_title}".'
+
+        # Bước 3: Fallback mở trang kết quả tìm kiếm YouTube
         url = f"https://www.youtube.com/results?search_query={quote_plus(clean)}"
-        try:
-            webbrowser.open(url)
-            return f'Đã mở YouTube và tìm kiếm: "{clean}".'
-        except Exception as exc:
-            return f"Lỗi khi mở YouTube: {exc}"
+        self._open_url_smart(url, prefer_app_window=prefer_app)
+        return f'Đã mở YouTube và tìm kiếm: "{clean}".'
+
+    def list_top_youtube_history(self, limit: int = 8) -> str:
+        if not self.config.get("allow_browser_history_scan", True):
+            return "Tính năng quét lịch sử YouTube đang tắt trong Cài đặt."
+        items = self.yt_scanner.collect_youtube_items()[:limit]
+        if not items:
+            return "Không tìm thấy lịch sử xem YouTube nào trên Edge/Chrome/Brave ở máy này."
+        lines = ["Các video YouTube bạn hay xem nhất:"]
+        for idx, it in enumerate(items, start=1):
+            star = " ★" if it.get("bookmarked") else ""
+            lines.append(f"  {idx}. {it['title']} ({it['visit_count']} lần){star}")
+        return "\n".join(lines)
 
     def close_app(self, app_name: str, dry_run: bool = False) -> str:
         raw = app_name.strip().lower()

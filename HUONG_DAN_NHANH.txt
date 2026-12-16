@@ -1,19 +1,22 @@
-EDDIE ASSISTANT v5.0.0 - HUONG DAN CAI DAT & CAP NHAT TU DONG
-==============================================================
+EDDIE ASSISTANT v6.0.0 - PHAN HOI TUC THI, YOUTUBE & TRO LY GAME TFT
+=====================================================================
 
-1. CAI DAT THANH PHAN MEM CHINH THUC TREN WINDOWS:
-   - Cach A (Tren may): Nhap dup 1_TAO_BO_CAI_DAT.bat -> tao ra EDDIEAssistant_Setup.exe -> nhap dup de cai vao Windows.
-   - Cach B (Qua GitHub): Tai thu muc nay len GitHub -> vao tab Actions -> chay "Build EDDIE v5 Installer & Release" ->
-     tai EDDIEAssistant_Setup.exe va cai dat nhu phan mem binh thuong.
+TINH NANG MOI TRONG v6:
+1. Phan hoi giong noi sieu toc:
+   - Tu dong phat tieng xac nhan & giong "Da nhan." ngay lap tuc khi ghi nhan lenh.
+   - Luu cache am thanh TTS vao o dia & nap truoc cac cau mau -> bam Nghe thu va phan hoi nhanh hon han.
+   - Toc do doc mac dinh +15% (co the chon Windows Offline SAPI5 neu muon do tre 0ms).
 
-2. CAP NHAT PHIEN BAN MOI TRUC TIEP TRONG APP (KHONG MAT CAI DAT):
-   - Khi ban up code moi len GitHub va chay Actions co dien "release_tag" (vd: v5.1.0),
-   - Tren phan mem EDDIE dang cai san trong may, bam nut "Cap nhat" -> app tu tai EDDIEAssistant_Setup.exe moi
-     va cai de len ban cu, giu nguyen API Key, Phim tat va Plugin!
+2. Quet du lieu lich su & danh sach phat YouTube:
+   - Khi noi: "mo video come my way tren youtube" -> EDDIE tu quet lich su xem & bookmarks tren Edge/Chrome/Brave,
+     chon dung video ban hay bat nhieu lan nhat va mo thang trong cua so ung dung rieng!
+   - Co the hoi: "nhung video toi hay xem tren youtube".
 
-3. CAC TINH NANG NOI BAT:
-   - Uu tien mo Shortcut cai san tren may (vd: YouTube App/PWA tach biet khoi Edge).
-   - Tach nhieu yeu cau trong 1 cau: "mo youtube va facebook" -> mo ca 2 ung dung.
-   - Goi ranh tay: "EDDIE, mo YouTube" hoac bam phim tat Ctrl + Alt + Space.
-   - Bo nao tu dong tiet kiem API: Offline -> Ollama cuc bo -> Gemini API.
-   - Khoi dong cung Windows (tich o "Khoi dong cung Windows" tren man hinh chinh).
+3. Tro ly Game Teamfight Tactics (TFT) & Phan mem dang mo:
+   - Hoi "meta TFT hien tai" -> EDDIE tra cuu Google Search qua Gemini de tom tat doi hinh manh nhat hien tai.
+   - Khi dang choi TFT, noi "EDDIE, tu van ban dau nay" hoac "goi y game toi dang choi" -> EDDIE nhin man hinh
+     hien tai va doc goi y doi hinh / lap do ngan gon ngay trong tran!
+
+CAP NHAT TU BAN v5:
+- Day code v6 len GitHub va chay Actions co dien release_tag = v6.0.0 ->
+  tren ban v5 dang cai trong may chi can bam nut "Cap nhat" la tu nang cap len v6!

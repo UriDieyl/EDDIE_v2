@@ -1,4 +1,4 @@
-"""Bộ nạp plugin mở rộng động từ thư mục plugins/ (hỗ trợ cả thư mục cài đặt lẫn AppData)."""
+"""Bộ nạp plugin mở rộng động từ thư mục plugins/."""
 
 import importlib.util
 from typing import Any, Dict, List, Optional

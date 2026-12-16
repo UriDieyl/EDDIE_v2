@@ -1,4 +1,4 @@
-"""Giao diện Desktop CustomTkinter v5 hiện đại (Midnight Slate + Indigo/Cyan, Font Montserrat)."""
+"""Giao diện Desktop CustomTkinter v6 (Midnight Slate + Indigo/Cyan, Montserrat, Phản hồi âm thanh tức thì)."""
 
 import threading
 import time
@@ -93,14 +93,12 @@ def create_tray_icon_image() -> Image.Image:
 
 
 class SettingsDialog(ctk.CTkToplevel):
-    """Cửa sổ cài đặt thông minh cho EDDIE v5."""
-
     def __init__(self, parent: "AssistantApp") -> None:
         super().__init__(parent)
         self.parent = parent
         self.lang = parent.lang
         self.title(_t(self.lang, "settings_title", "Cài đặt EDDIE Assistant"))
-        self.geometry("580x730")
+        self.geometry("600x760")
         self.configure(fg_color=PALETTE["bg_root"])
         self.grab_set()
 
@@ -122,7 +120,11 @@ class SettingsDialog(ctk.CTkToplevel):
         self.var_tts_voice_label = ctk.StringVar(
             value=TTS_VOICE_ID_TO_LABEL.get(cfg.get("tts_voice", "vi-VN-HoaiMyNeural"), AVAILABLE_TTS_VOICES[0][1])
         )
-        self.var_tts_rate = ctk.StringVar(value=cfg.get("tts_rate", "+0%"))
+        self.var_tts_rate = ctk.StringVar(value=cfg.get("tts_rate", "+15%"))
+        self.var_instant_ack = ctk.BooleanVar(value=bool(cfg.get("tts_instant_ack", True)))
+        self.var_yt_history = ctk.BooleanVar(value=bool(cfg.get("allow_browser_history_scan", True)))
+        self.var_yt_app_win = ctk.BooleanVar(value=bool(cfg.get("youtube_open_in_app_window", True)))
+        self.var_screen_assist = ctk.BooleanVar(value=bool(cfg.get("allow_screen_analysis", True)))
 
         cur_brain = cfg.get("ai_provider", "auto_smart")
         self.var_brain_label = ctk.StringVar(
@@ -142,11 +144,66 @@ class SettingsDialog(ctk.CTkToplevel):
         self.var_voice_hk = ctk.StringVar(value=cfg.get("voice_hotkey", "ctrl+alt+space"))
         self.var_toggle_hk = ctk.StringVar(value=cfg.get("toggle_hotkey", "ctrl+alt+e"))
         self.var_wake_words = ctk.StringVar(value=", ".join(cfg.get("wake_words", [])))
-        self.var_pause = ctk.StringVar(value=str(cfg.get("speech_pause_threshold", 1.4)))
+        self.var_pause = ctk.StringVar(value=str(cfg.get("speech_pause_threshold", 1.3)))
 
         gemini_choices = list(dict.fromkeys([self.var_gemini_model.get()] + GEMINI_FALLBACK_MODELS))
 
-        self._section_header(frame, "1. Bộ não xử lý & Tiết kiệm API")
+        self._section_header(frame, "1. Giọng đọc siêu tốc & Nhận diện song ngữ")
+        self._add_option(
+            frame, "lbl_stt_lang", "Chế độ nhận diện:", self.var_stt_label, list(STT_DISPLAY_TO_CODE.keys())
+        )
+        self._add_option(frame, "lbl_tts_lang", "Ngôn ngữ đọc phản hồi:", self.var_tts_lang, ["vi-VN", "en-US", "auto"])
+        self._add_option(
+            frame,
+            "lbl_tts_voice",
+            "Giọng đọc phản hồi:",
+            self.var_tts_voice_label,
+            list(TTS_VOICE_LABEL_TO_ID.keys()),
+        )
+        self._add_option(frame, "lbl_tts_rate", "Tốc độ đọc:", self.var_tts_rate, ["+0%", "+10%", "+15%", "+25%", "+35%"])
+
+        ctk.CTkCheckBox(
+            frame,
+            text=_t(self.lang, "lbl_tts_instant_ack", "Phát phản hồi âm thanh tức thì ngay khi nhận yêu cầu"),
+            variable=self.var_instant_ack,
+            font=ui_font(12),
+            fg_color=PALETTE["emerald"],
+        ).pack(anchor="w", pady=(8, 4))
+
+        ctk.CTkButton(
+            frame,
+            text=_t(self.lang, "btn_test_voice", "Nghe thử giọng đọc (tức thì)"),
+            font=ui_font(12, "bold"),
+            fg_color=PALETTE["cyan"],
+            hover_color=PALETTE["cyan_hover"],
+            corner_radius=8,
+            command=self._test_voice,
+        ).pack(fill="x", pady=(6, 6))
+
+        self._section_header(frame, "2. Tương tác dữ liệu ứng dụng (YouTube & Game TFT)")
+        ctk.CTkCheckBox(
+            frame,
+            text=_t(self.lang, "lbl_yt_history", "Tự quét lịch sử xem & danh sách phát YouTube trên trình duyệt"),
+            variable=self.var_yt_history,
+            font=ui_font(12),
+            fg_color=PALETTE["primary"],
+        ).pack(anchor="w", pady=(6, 4))
+        ctk.CTkCheckBox(
+            frame,
+            text=_t(self.lang, "lbl_yt_app_win", "Mở video YouTube trong cửa sổ ứng dụng riêng (tách khỏi tab Edge)"),
+            variable=self.var_yt_app_win,
+            font=ui_font(12),
+            fg_color=PALETTE["primary"],
+        ).pack(anchor="w", pady=4)
+        ctk.CTkCheckBox(
+            frame,
+            text=_t(self.lang, "lbl_screen_assist", "Cho phép nhìn màn hình khi bạn hỏi gợi ý game / phần mềm (TFT...)"),
+            variable=self.var_screen_assist,
+            font=ui_font(12),
+            fg_color=PALETTE["primary"],
+        ).pack(anchor="w", pady=(4, 6))
+
+        self._section_header(frame, "3. Bộ não xử lý & Tiết kiệm API")
         self._add_option(
             frame,
             "lbl_ai_provider",
@@ -161,31 +218,7 @@ class SettingsDialog(ctk.CTkToplevel):
         self._add_entry(frame, "lbl_openai_key", "OpenAI API Key:", self.var_openai_key, show="*")
         self._add_entry(frame, "lbl_openai_model", "Model OpenAI:", self.var_openai_model)
 
-        self._section_header(frame, "2. Giọng nói & Nhận diện song ngữ")
-        self._add_option(
-            frame, "lbl_stt_lang", "Chế độ nhận diện:", self.var_stt_label, list(STT_DISPLAY_TO_CODE.keys())
-        )
-        self._add_option(frame, "lbl_tts_lang", "Ngôn ngữ đọc phản hồi:", self.var_tts_lang, ["vi-VN", "en-US", "auto"])
-        self._add_option(
-            frame,
-            "lbl_tts_voice",
-            "Giọng đọc phản hồi:",
-            self.var_tts_voice_label,
-            list(TTS_VOICE_LABEL_TO_ID.keys()),
-        )
-        self._add_option(frame, "lbl_tts_rate", "Tốc độ đọc:", self.var_tts_rate, ["-15%", "+0%", "+15%", "+25%"])
-
-        ctk.CTkButton(
-            frame,
-            text=_t(self.lang, "btn_test_voice", "Nghe thử giọng đọc"),
-            font=ui_font(12, "bold"),
-            fg_color=PALETTE["cyan"],
-            hover_color=PALETTE["cyan_hover"],
-            corner_radius=8,
-            command=self._test_voice,
-        ).pack(fill="x", pady=(10, 6))
-
-        self._section_header(frame, "3. Phím tắt, Gọi rảnh tay & Cập nhật GitHub")
+        self._section_header(frame, "4. Phím tắt, Gọi rảnh tay & Cập nhật GitHub")
         self._add_entry(frame, "lbl_wake_words", "Từ khóa gọi rảnh tay:", self.var_wake_words)
         self._add_entry(frame, "lbl_voice_hotkey", "Phím tắt gọi giọng nói:", self.var_voice_hk)
         self._add_entry(frame, "lbl_toggle_hotkey", "Phím tắt ẩn/hiện cửa sổ:", self.var_toggle_hk)
@@ -198,7 +231,7 @@ class SettingsDialog(ctk.CTkToplevel):
             variable=self.var_auto_update,
             font=ui_font(12),
             fg_color=PALETTE["primary"],
-        ).pack(anchor="w", pady=(10, 6))
+        ).pack(anchor="w", pady=(8, 6))
 
         self._add_option(frame, "lbl_lang", "Ngôn ngữ giao diện:", self.var_lang, ["vi", "en"])
 
@@ -271,7 +304,7 @@ class SettingsDialog(ctk.CTkToplevel):
         voice_id = TTS_VOICE_LABEL_TO_ID.get(self.var_tts_voice_label.get(), "vi-VN-HoaiMyNeural")
         rate = self.var_tts_rate.get()
         sample_key = "test_voice_sample_en" if voice_id.startswith("en-") else "test_voice_sample_vi"
-        self.parent.voice.speak(_t(self.lang, sample_key), voice=voice_id, rate=rate)
+        self.parent.voice.speak(_t(self.lang, sample_key), voice=voice_id, rate=rate, interrupt=True)
 
     def _commit_to_config(self) -> None:
         cfg = self.parent.config
@@ -284,6 +317,10 @@ class SettingsDialog(ctk.CTkToplevel):
             auto_save=False,
         )
         cfg.set("tts_rate", self.var_tts_rate.get(), auto_save=False)
+        cfg.set("tts_instant_ack", self.var_instant_ack.get(), auto_save=False)
+        cfg.set("allow_browser_history_scan", self.var_yt_history.get(), auto_save=False)
+        cfg.set("youtube_open_in_app_window", self.var_yt_app_win.get(), auto_save=False)
+        cfg.set("allow_screen_analysis", self.var_screen_assist.get(), auto_save=False)
         cfg.set("ai_provider", BRAIN_DISPLAY_TO_CODE.get(self.var_brain_label.get(), "auto_smart"), auto_save=False)
         cfg.set("gemini_api_key", self.var_gemini_key.get().strip(), auto_save=False)
         cfg.set("gemini_model", self.var_gemini_model.get().strip(), auto_save=False)
@@ -300,7 +337,7 @@ class SettingsDialog(ctk.CTkToplevel):
         try:
             pause_val = max(0.8, min(3.5, float(self.var_pause.get().strip())))
         except ValueError:
-            pause_val = 1.4
+            pause_val = 1.3
         cfg.set("speech_pause_threshold", pause_val, auto_save=False)
         cfg.save()
 
@@ -317,7 +354,7 @@ class SettingsDialog(ctk.CTkToplevel):
 
 
 class AssistantApp(ctk.CTk):
-    """Cửa sổ chính EDDIE Assistant v5."""
+    """Cửa sổ chính EDDIE Assistant v6."""
 
     def __init__(
         self,
@@ -375,7 +412,29 @@ class AssistantApp(ctk.CTk):
         if start_minimized:
             self.after(150, self.hide_to_tray)
 
+    def _effective_voice_and_rate(self) -> tuple[str, str]:
+        voice_id = self.config.get("tts_voice", "vi-VN-HoaiMyNeural")
+        tts_lang = self.config.get("tts_language", "vi-VN")
+        if tts_lang == "en-US" and voice_id.startswith("vi-"):
+            voice_id = "en-US-AriaNeural"
+        elif tts_lang == "vi-VN" and voice_id.startswith("en-"):
+            voice_id = "vi-VN-HoaiMyNeural"
+        rate = self.config.get("tts_rate", "+15%")
+        return voice_id, rate
+
+    def _prewarm_tts_cache(self) -> None:
+        voice_id, rate = self._effective_voice_and_rate()
+        phrases = [
+            _t("vi", "ack_phrase_vi", "Đã nhận."),
+            _t("en", "ack_phrase_en", "Got it."),
+            "Tôi đang nghe.",
+            _t("vi", "test_voice_sample_vi"),
+            _t("en", "test_voice_sample_en"),
+        ]
+        self.voice.prewarm_phrases(phrases, voice=voice_id, rate=rate)
+
     def _startup_background_tasks(self) -> None:
+        self._prewarm_tts_cache()
         self.voice.calibrate_noise(duration=0.4)
         if self.config.get("auto_check_update", True) and self.config.get("github_repo", "").strip():
             self.after(1500, lambda: self.check_for_updates_interactive(silent_if_latest=True))
@@ -559,7 +618,7 @@ class AssistantApp(ctk.CTk):
 
         self.chk_dry_run = ctk.CTkCheckBox(
             row1,
-            text=_t(self.lang, "chk_dry_run", "Chạy thử (Dry-run)"),
+            text=_t(self.lang, "chk_dry_run", "Chạy thử"),
             font=ui_font(12),
             fg_color=PALETTE["primary"],
             variable=self.var_dry_run,
@@ -775,14 +834,17 @@ class AssistantApp(ctk.CTk):
     def _speak_reply(self, result: str) -> None:
         if not self.var_tts.get():
             return
-        voice_id = self.config.get("tts_voice", "vi-VN-HoaiMyNeural")
-        tts_lang = self.config.get("tts_language", "vi-VN")
-        if tts_lang == "en-US" and voice_id.startswith("vi-"):
-            voice_id = "en-US-AriaNeural"
-        elif tts_lang == "vi-VN" and voice_id.startswith("en-"):
-            voice_id = "vi-VN-HoaiMyNeural"
-        rate = self.config.get("tts_rate", "+0%")
-        self.voice.speak(result, voice=voice_id, rate=rate)
+        voice_id, rate = self._effective_voice_and_rate()
+        self.voice.speak(result, voice=voice_id, rate=rate, interrupt=True)
+
+    def _play_instant_ack(self) -> None:
+        if not self.config.get("tts_instant_ack", True):
+            return
+        voice_id, rate = self._effective_voice_and_rate()
+        ack_phrase = _t(self.lang, "ack_phrase_en", "Got it.") if voice_id.startswith("en-") else _t(self.lang, "ack_phrase_vi", "Đã nhận.")
+        if not self.var_tts.get():
+            ack_phrase = ""
+        self.voice.play_instant_ack(phrase=ack_phrase, voice=voice_id, rate=rate)
 
     def _on_submit(
         self,
@@ -797,6 +859,9 @@ class AssistantApp(ctk.CTk):
             return
         if command_override is None:
             self.entry_cmd.delete(0, "end")
+
+        # Phản hồi âm thanh NGAY LẬP TỨC khi ghi nhận yêu cầu!
+        self._play_instant_ack()
 
         sender_key = "user_voice_prefix" if from_voice else "user_prefix"
         sender_fb = "Bạn (giọng nói)" if from_voice else "Bạn"
@@ -850,7 +915,7 @@ class AssistantApp(ctk.CTk):
             self._notify_tray("EDDIE", self._status_text("status_listening"))
 
         stt_mode = self.config.get("stt_language", "bilingual")
-        pause_sec = float(self.config.get("speech_pause_threshold", 1.4))
+        pause_sec = float(self.config.get("speech_pause_threshold", 1.3))
         phrase_lim = float(self.config.get("speech_phrase_limit", 25))
 
         def worker() -> None:
@@ -896,7 +961,7 @@ class AssistantApp(ctk.CTk):
             self.lbl_status.configure(text=self._status_text("status_ready"))
 
     def _on_wake_prompt_only(self) -> None:
-        msg = "Tôi đang nghe" if self.lang == "vi" else "Listening"
+        msg = "Tôi đang nghe." if self.lang == "vi" else "Listening."
         self._notify_tray("EDDIE", msg)
         self._speak_reply(msg)
 
@@ -1084,7 +1149,7 @@ class AssistantApp(ctk.CTk):
         self.btn_clear.configure(text=_t(self.lang, "btn_clear", "Xóa log"))
         self.chk_wake.configure(text=_t(self.lang, "chk_wake", "Gọi rảnh tay (EDDIE)"))
         self.chk_startup.configure(text=_t(self.lang, "chk_startup", "Khởi động cùng Windows"))
-        self.chk_dry_run.configure(text=_t(self.lang, "chk_dry_run", "Chạy thử (Dry-run)"))
+        self.chk_dry_run.configure(text=_t(self.lang, "chk_dry_run", "Chạy thử"))
         self.chk_tts.configure(text=_t(self.lang, "chk_tts", "Đọc phản hồi"))
         self.chk_silent_bg.configure(text=_t(self.lang, "chk_silent_bg", "Ẩn cửa sổ khi gọi ngầm"))
         self.lbl_stt_mode.configure(text=_t(self.lang, "lbl_stt_mode", "Ngôn ngữ nghe:"))
@@ -1098,6 +1163,7 @@ class AssistantApp(ctk.CTk):
         )
         self.entry_cmd.configure(placeholder_text=_t(self.lang, "input_placeholder"))
         self._register_global_hotkeys()
+        self._prewarm_tts_cache()
         if self.var_wake.get():
             self._toggle_wake_word()
         else:

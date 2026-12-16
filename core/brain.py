@@ -1,4 +1,11 @@
-"""Bộ não lai thông minh v5."""
+"""Bộ não lai thông minh v6:
+1. Tách nhiều lệnh ghép trong 1 câu ('mở youtube và facebook').
+2. Quét lịch sử & playlist YouTube cục bộ cho video hay bật nhất.
+3. Trợ lý Game / Ứng dụng đang mở:
+   - Tra cứu Meta TFT mới nhất qua Gemini Google Search Grounding (fallback mở MetaTFT).
+   - Nhìn màn hình trận đấu / phần mềm đang dùng theo yêu cầu và đưa gợi ý ngắn gọn dễ nghe qua TTS.
+4. Định tuyến 3 tầng tiết kiệm API: Offline -> Ollama cục bộ -> Gemini API.
+"""
 
 import json
 import re
@@ -9,6 +16,7 @@ from typing import Any, Dict, List, Optional
 from core.actions import ActionExecutor
 from core.app_index import InstalledAppIndex
 from core.config_manager import ConfigManager
+from core.context_scanner import capture_screen_jpeg_b64, get_active_window_info
 from core.plugin_loader import PluginLoader
 
 GEMINI_FALLBACK_MODELS: List[str] = [
@@ -29,6 +37,21 @@ INHERITABLE_VERB_RE = re.compile(
     flags=re.I,
 )
 
+SCREEN_ADVISOR_RE = re.compile(
+    r"(nhìn màn hình|xem màn hình|phân tích màn hình|tư vấn bàn|gợi ý bàn|gợi ý đội hình|"
+    r"nên chơi bài gì|nên xoay bài|nên lắp đồ|lắp đồ gì|gợi ý game.*đang chơi|tư vấn game.*đang chơi|"
+    r"đang chơi game này|advise my game|analyze screen|look at my screen|what comp should i play)",
+    flags=re.I,
+)
+
+TFT_META_RE = re.compile(
+    r"(meta\s+(?:tft|teamfight tactics|đấu trường chân lý)|"
+    r"(?:tft|teamfight tactics|đấu trường chân lý)\s+meta|"
+    r"đội hình mạnh\s+(?:tft|teamfight tactics|đấu trường chân lý)|"
+    r"tìm hiểu.*meta.*(?:tft|teamfight tactics))",
+    flags=re.I,
+)
+
 AI_SYSTEM_PROMPT = """Bạn là bộ điều phối lệnh cho trợ lý Windows tên EDDIE.
 Nhiệm vụ: chuyển yêu cầu tự nhiên của người dùng thành JSON thuần túy (KHÔNG giải thích ngoài JSON).
 
@@ -41,8 +64,9 @@ Nhiệm vụ: chuyển yêu cầu tự nhiên của người dùng thành JSON t
 }
 
 QUY TẮC QUAN TRỌNG:
-- Nếu người dùng muốn mở phần mềm/ứng dụng (kể cả YouTube app, Notion, Discord, AutoCAD, Word, Excel, Chrome, Zalo...), dùng "open_app" (KHÔNG dùng "open_web" trừ khi người dùng yêu cầu tìm kiếm Google hoặc mở URL web cụ thể).
-- Nếu câu có nhiều hành động (vd: mở 2 phần mềm), trả về nhiều phần tử trong mảng "actions".
+- Nếu người dùng muốn mở phần mềm/ứng dụng (kể cả YouTube app, Notion, Discord, AutoCAD, Word, Excel, Chrome, Zalo...), dùng "open_app".
+- Nếu người dùng muốn mở video/bài hát cụ thể trên YouTube, dùng "open_youtube_search" (hệ thống sẽ tự tìm video hay xem nhất trong lịch sử trước).
+- Nếu câu có nhiều hành động, trả về nhiều phần tử trong mảng "actions".
 
 Danh sách hàm hợp lệ trong "actions":
 1. open_app: {"app_name": "YouTube"}
@@ -63,23 +87,30 @@ Danh sách hàm hợp lệ trong "actions":
 16. rename_path: {"old_path": "C:\\a.txt", "new_name": "b.txt"}
 17. organize_folder: {"directory": "C:\\Users\\Ten\\Downloads"}
 
-Ví dụ 1:
-User: "mở notion và tăng âm lượng"
-Output: {"reply": "Đang mở Notion và tăng âm lượng.", "actions": [{"name": "open_app", "params": {"app_name": "Notion"}}, {"name": "set_volume", "params": {"mode": "up", "steps": 10}}]}
-
-Ví dụ 2:
-User: "mở youtube và facebook"
-Output: {"reply": "Đang mở YouTube và Facebook.", "actions": [{"name": "open_app", "params": {"app_name": "YouTube"}}, {"name": "open_app", "params": {"app_name": "Facebook"}}]}
-
 Nếu người dùng chỉ hỏi đáp thông thường, để "actions": [] và trả lời trong "reply".
+"""
+
+SCREEN_COACH_PROMPT = """Bạn là EDDIE — huấn luyện viên game & trợ lý phần mềm trực tiếp trên Windows.
+Người dùng vừa gửi ảnh chụp màn hình hiện tại cùng câu hỏi.
+- Nếu màn hình là Teamfight Tactics (Đấu Trường Chân Lý): hãy nhìn nhanh các tướng trên bàn, hàng chờ, mảnh trang bị, lõi công nghệ, cấp độ và vàng; đưa ra gợi ý THỰC TẾ NGAY LẬP TỨC (nên hướng đội hình nào, ghép đồ gì ưu tiên, nên roll hay lên cấp).
+- Nếu màn hình là phần mềm khác (AutoCAD, Revit, Excel, trình duyệt...): chẩn đoán ngắn gọn nội dung trên màn hình và hướng dẫn bước tiếp theo.
+- Trả lời bằng tiếng Việt thật ngắn gọn, súc tích (tối đa 4 gạch đầu dòng, khoảng 60-90 từ) để đọc nhanh bằng giọng nói không làm gián đoạn lúc đang chơi.
+"""
+
+TFT_META_PROMPT = """Bạn là huấn luyện viên Teamfight Tactics (Đấu Trường Chân Lý).
+Hãy tóm tắt ngắn gọn Meta TFT MỚI NHẤT hiện nay bằng tiếng Việt (3–4 đội hình mạnh nhất S-tier, tướng chủ lực chính và 1–2 món trang bị cốt lõi cho mỗi bài).
+Viết gọn gàng dưới 110 từ để người dùng nghe nhanh qua giọng nói.
 """
 
 
 def split_compound_commands(text: str) -> List[str]:
-    """Tách câu lệnh ghép thành danh sách các lệnh độc lập và tự kế thừa động từ khi cần."""
     clean = text.strip()
     if not clean or '"' in clean:
         return [clean] if clean else []
+
+    # Không tách câu hỏi phân tích màn hình / meta TFT dài
+    if SCREEN_ADVISOR_RE.search(clean) or TFT_META_RE.search(clean):
+        return [clean]
 
     if re.match(r"^(?:gõ|nhập|type|tìm kiếm|google|search)\s+", clean, flags=re.I):
         seq_parts = [p.strip() for p in re.split(r"\s+(?:rồi|sau đó|tiếp theo|then|&&)\s+", clean, flags=re.I) if p.strip()]
@@ -187,6 +218,18 @@ class AssistantBrain:
             self.app_index.refresh()
             return f"Đã quét lại danh sách phần mềm trên máy ({len(self.app_index.entries)} shortcut/ứng dụng)."
 
+        # Xem danh sách video YouTube hay bật nhất từ lịch sử cục bộ
+        if re.search(r"(video.*hay xem|lịch sử.*youtube|youtube.*hay bật|top youtube)", low):
+            return self.executor.list_top_youtube_history()
+
+        # Trợ lý phân tích màn hình game / phần mềm đang sử dụng (TFT, AutoCAD, v.v.)
+        if SCREEN_ADVISOR_RE.search(text):
+            return self._handle_screen_advisor(text)
+
+        # Tra cứu Meta Teamfight Tactics (TFT) mới nhất
+        if TFT_META_RE.search(text):
+            return self._handle_tft_meta_query(text)
+
         m_macro = re.match(r"^(?:chạy|kích hoạt|run)\s+macro\s+(.+)$", text, flags=re.I)
         if m_macro:
             return self.executor.run_macro(m_macro.group(1), self._process_single, dry_run=dry_run)
@@ -227,11 +270,79 @@ class AssistantBrain:
             "Đang ở chế độ 'offline_only'. Bạn có thể chuyển sang 'auto_smart' trong Cài đặt để xử lý câu tự nhiên."
         )
 
+    # ------------------------------------------------------------------
+    # Trợ lý nhìn màn hình & Tra cứu Meta TFT trực tiếp
+    # ------------------------------------------------------------------
+    def _handle_screen_advisor(self, user_question: str) -> str:
+        if not self.config.get("allow_screen_analysis", True):
+            return "Tính năng nhìn màn hình để tư vấn game/ứng dụng đang tắt trong Cài đặt."
+
+        win_info = get_active_window_info()
+        img_b64 = capture_screen_jpeg_b64(max_width=1280, quality=75)
+        if not img_b64:
+            return "Không chụp được màn hình hiện tại (hãy kiểm tra thư viện Pillow)."
+
+        ctx_line = (
+            f"Cửa sổ đang mở: '{win_info.get('window_title') or 'Không rõ'}' "
+            f"(tiến trình: {win_info.get('process_name') or 'Không rõ'}, "
+            f"game phát hiện: {win_info.get('detected_game') or 'Chưa rõ'}).\n"
+            f"Yêu cầu người dùng: {user_question}"
+        )
+
+        # Ưu tiên Gemini Multimodal (nhận diện tướng & đồ TFT rất tốt, hỗ trợ cả Google Search meta)
+        if self.config.get("gemini_api_key", "").strip():
+            try:
+                return self._call_gemini_vision_or_search(
+                    prompt=ctx_line,
+                    system_text=SCREEN_COACH_PROMPT,
+                    image_b64=img_b64,
+                    use_google_search=True,
+                )
+            except Exception as exc:
+                return f"Lỗi khi phân tích màn hình bằng Gemini: {exc}"
+
+        # Thử Ollama Vision (nếu người dùng chạy model hỗ trợ ảnh như qwen2.5vl / llava)
+        if self._is_ollama_available():
+            try:
+                return self._call_ollama_vision(ctx_line, img_b64)
+            except Exception as exc:
+                return (
+                    f"Không phân tích được ảnh qua Ollama ({exc}). "
+                    "Mẹo: Hãy nhập Gemini API Key miễn phí trong Cài đặt để EDDIE nhìn màn hình TFT chuẩn xác nhất."
+                )
+
+        return (
+            "Để EDDIE nhìn màn hình và gợi ý bàn đấu TFT / phần mềm đang dùng, "
+            "hãy dán Gemini API Key (miễn phí tại aistudio.google.com) vào phần Cài đặt."
+        )
+
+    def _handle_tft_meta_query(self, user_question: str) -> str:
+        # Nếu có Gemini API Key -> dùng Google Search Grounding để lấy meta TFT mới nhất theo thời gian thực!
+        if self.config.get("gemini_api_key", "").strip():
+            try:
+                ans = self._call_gemini_vision_or_search(
+                    prompt=f"Câu hỏi người dùng: {user_question}. Tìm meta Teamfight Tactics (TFT) mới nhất hiện nay.",
+                    system_text=TFT_META_PROMPT,
+                    image_b64=None,
+                    use_google_search=True,
+                )
+                return ans
+            except Exception:
+                pass
+
+        # Dự phòng nếu chưa có Gemini API Key -> mở trang MetaTFT trực tiếp để người dùng xem ngay
+        self.executor.open_web("https://www.metatft.com/comps")
+        return (
+            "Chưa có Gemini API Key để tóm tắt meta trực tiếp bằng giọng nói, "
+            "tôi đã mở sẵn bảng xếp hạng MetaTFT mới nhất trên trình duyệt cho bạn."
+        )
+
     def _match_offline_rules(self, text: str, dry_run: bool, allow_ai_fallthrough: bool) -> Optional[str]:
         low = text.lower().strip()
 
+        # --- NHÓM LỆNH YOUTUBE TỰ NHIÊN (ưu tiên quét lịch sử & danh sách phát) ---
         m_yt_on = re.match(
-            r"^(?:mở|vào|xem|nghe|phát|tìm kiếm|tìm|bật|open|play|watch|search)\s+"
+            r"^(?:mở|vào|xem|nghe|phát|tìm kiếm|tìm|bật|bật lại|mở lại|open|play|watch|search)\s+"
             r"(?:(?:một|1)\s+)?(?:video|clip|bài hát|bài|nhạc)?\s*(.*?)\s*"
             r"(?:ở trên|trên|ở|trong|tại|on|in)\s+(?:youtube|du túp)$",
             text,
@@ -241,13 +352,14 @@ class AssistantBrain:
             return self.executor.open_youtube_search(m_yt_on.group(1).strip())
 
         m_yt_after = re.match(
-            r"^(?:mở|vào|bật|open)\s+(?:youtube|du túp)\s+(?:(?:tìm kiếm|tìm|nghe|xem|phát|video|search|play)\s+)?(.+)$",
+            r"^(?:mở|vào|bật|open)\s+(?:youtube|du túp)\s+(?:(?:tìm kiếm|tìm|nghe|xem|phát|video|bài|search|play)\s+)?(.+)$",
             text,
             flags=re.I,
         )
         if m_yt_after:
             return self.executor.open_youtube_search(m_yt_after.group(1))
 
+        # --- NHÓM SỬA FILE / CONFIG / QUẢN LÝ FILE ---
         m_edit = re.match(
             r'^(?:sửa|chỉnh)\s+file\s+(.+?)\s+(?:thay|đổi)\s+"([^"]+)"\s+(?:thành|bằng)\s+"([^"]*)"$',
             text,
@@ -288,6 +400,7 @@ class AssistantBrain:
         if m_ren:
             return self.executor.rename_path(m_ren.group(1).strip('"'), m_ren.group(2).strip('"'), dry_run=dry_run)
 
+        # --- NHÓM MỞ WEB / TÌM GOOGLE ---
         m_web = re.match(
             r"^(?:mở web|mở trang|truy cập|tìm kiếm|tìm trên google|google|open web|search)\s+(.+)$",
             text,
@@ -296,6 +409,7 @@ class AssistantBrain:
         if m_web:
             return self.executor.open_web(m_web.group(1))
 
+        # --- NHÓM MỞ PHẦN MỀM / SHORTCUT (ƯU TIÊN SHORTCUT TRÊN MÁY) ---
         m_open = re.match(
             r"^(?:mở|vào|khởi động|chạy|bật ứng dụng|mở ứng dụng|mở phần mềm|open|launch|start)\s+(.+)$",
             text,
@@ -315,10 +429,12 @@ class AssistantBrain:
                 return None
             return self.executor.open_app(raw_target)
 
+        # --- NHÓM ĐÓNG ỨNG DỤNG ---
         m_close = re.match(r"^(?:đóng|tắt ứng dụng|tắt phần mềm|thoát|close|kill)\s+(.+)$", text, flags=re.I)
         if m_close:
             return self.executor.close_app(m_close.group(1), dry_run=dry_run)
 
+        # --- NHÓM ĐIỀU KHIỂN HỆ THỐNG ---
         m_vol_up = re.match(r"^(?:tăng âm lượng|to lên|volume up)(?:\s+(\d+))?$", low)
         if m_vol_up:
             return self.executor.set_volume("up", int(m_vol_up.group(1) or 10))
@@ -342,6 +458,7 @@ class AssistantBrain:
         if low in {"khóa máy", "khóa màn hình", "lock", "lock screen"}:
             return self.executor.lock_screen(dry_run=dry_run)
 
+        # --- UI AUTOMATION ---
         m_type = re.match(r"^(?:gõ|nhập|type)\s+(.+)$", text, flags=re.I)
         if m_type:
             return self.executor.ui_type(m_type.group(1))
@@ -357,6 +474,9 @@ class AssistantBrain:
 
         return None
 
+    # ------------------------------------------------------------------
+    # Bộ não AI (Ollama / Gemini JSON + Multimodal Vision + Google Search Grounding)
+    # ------------------------------------------------------------------
     def _ask_ai_and_execute(self, user_text: str, provider: str, dry_run: bool) -> str:
         try:
             if provider == "gemini":
@@ -440,7 +560,7 @@ class AssistantBrain:
             return f"Lỗi thực thi '{name}': {exc}"
 
     @staticmethod
-    def _post_json(url: str, body: Dict[str, Any], headers: Dict[str, str], timeout: int = 30) -> Dict[str, Any]:
+    def _post_json(url: str, body: Dict[str, Any], headers: Dict[str, str], timeout: int = 35) -> Dict[str, Any]:
         req = urllib.request.Request(
             url,
             data=json.dumps(body).encode("utf-8"),
@@ -495,6 +615,59 @@ class AssistantBrain:
                 "Key của bạn KHÔNG bị hỏng — chỉ cần chờ 30–60 giây rồi thử lại."
             )
         raise RuntimeError(f"Không gọi được các model Gemini (HTTP {last_code}): {last_detail}")
+
+    def _call_gemini_vision_or_search(
+        self,
+        prompt: str,
+        system_text: str,
+        image_b64: Optional[str] = None,
+        use_google_search: bool = False,
+    ) -> str:
+        """Gọi Gemini đa phương thức (nhìn ảnh màn hình) và/hoặc bật Google Search Grounding tra meta mới nhất."""
+        api_key = self.config.get("gemini_api_key", "").strip()
+        primary = self.config.get("gemini_model", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+        candidates = [primary] + [m for m in GEMINI_FALLBACK_MODELS if m != primary]
+
+        parts: List[Dict[str, Any]] = [{"text": prompt}]
+        if image_b64:
+            parts.append({"inline_data": {"mime_type": "image/jpeg", "data": image_b64}})
+
+        last_err = ""
+        for model in candidates:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            body: Dict[str, Any] = {
+                "system_instruction": {"parts": [{"text": system_text}]},
+                "contents": [{"parts": parts}],
+                "generationConfig": {"temperature": 0.35},
+            }
+            if use_google_search:
+                body["tools"] = [{"google_search": {}}]
+
+            try:
+                data = self._post_json(url, body, headers={}, timeout=40)
+                text_parts = [
+                    p.get("text", "")
+                    for p in data["candidates"][0]["content"].get("parts", [])
+                    if "text" in p
+                ]
+                return "\n".join(t for t in text_parts if t).strip() or "Không nhận được phản hồi văn bản từ Gemini."
+            except urllib.error.HTTPError as exc:
+                last_err = exc.read().decode("utf-8", errors="ignore")[:220]
+                if exc.code == 400 and use_google_search:
+                    # Thử lại không dùng google_search nếu model cụ thể chưa hỗ trợ tool đó
+                    body.pop("tools", None)
+                    try:
+                        data = self._post_json(url, body, headers={}, timeout=40)
+                        return data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    except Exception:
+                        continue
+                if exc.code in {429, 404, 503}:
+                    continue
+                raise RuntimeError(f"HTTP {exc.code}: {last_err}") from exc
+            except urllib.error.URLError as exc:
+                raise RuntimeError(f"Lỗi mạng khi kết nối Gemini: {exc.reason}") from exc
+
+        raise RuntimeError(f"Không gọi được Gemini ({last_err}).")
 
     def _call_openai(self, prompt: str) -> str:
         api_key = self.config.get("openai_api_key", "").strip()
@@ -553,3 +726,21 @@ class AssistantBrain:
             raise RuntimeError(
                 f"Không kết nối được Ollama tại {base_url} ({exc.reason}). Hãy đảm bảo bạn đã mở ứng dụng Ollama trên máy."
             ) from exc
+
+    def _call_ollama_vision(self, prompt: str, image_b64: str) -> str:
+        base_url = self.config.get("ollama_url", "http://localhost:11434").rstrip("/")
+        model = self.config.get("ollama_model", "qwen2.5:7b").strip()
+        data = self._post_json(
+            f"{base_url}/api/chat",
+            {
+                "model": model,
+                "stream": False,
+                "messages": [
+                    {"role": "system", "content": SCREEN_COACH_PROMPT},
+                    {"role": "user", "content": prompt, "images": [image_b64]},
+                ],
+            },
+            headers={},
+            timeout=60,
+        )
+        return str(data["message"]["content"]).strip()

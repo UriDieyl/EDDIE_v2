@@ -1,19 +1,21 @@
-"""Xử lý giọng nói v5:
-1. Nhận diện song ngữ song song (vi-VN + en-US chạy đồng thời) + đối chiếu danh sách phần mềm tiếng Anh cài trên máy.
-2. Gọi rảnh tay chạy ngầm ('EDDIE, mở YouTube') chỉ gửi âm thanh khi có giọng nói thật (VAD tiết kiệm CPU & mạng).
-3. Thu âm chủ động qua phím tắt có thể Dừng & Gửi hoặc Hủy ngay lập tức.
-4. Đọc phản hồi Tiếng Việt & Tiếng Anh tự nhiên (Edge Neural TTS + SAPI5 fallback).
+"""Xử lý giọng nói siêu tốc v6:
+1. TTS Cache trên đĩa + Vòng lặp asyncio duy nhất + Nạp trước (pre-warm) mẫu phản hồi:
+   - Nghe thử giọng đọc & các câu phản hồi lặp lại phát gần như TỨC THÌ (< 50ms).
+   - Phản hồi xác nhận ngay lập tức (tiếng chime + giọng 'Đã nhận' đã cache sẵn) ngay khi ghi nhận yêu cầu.
+2. Nhận diện song ngữ song song (vi-VN + en-US) + khớp mờ danh sách phần mềm cài đặt.
+3. Gọi rảnh tay chạy ngầm ('EDDIE, mở YouTube') dùng VAD + thu âm chủ động dừng/hủy tức thì.
 """
 
 import array
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import ctypes
+import hashlib
 import math
 import os
+from pathlib import Path
 import queue
 import re
-import tempfile
 import threading
 import time
 from typing import Callable, List, Optional, Tuple
@@ -39,6 +41,7 @@ except ImportError:
     winsound = None
 
 from core.app_index import InstalledAppIndex
+from core.config_manager import get_user_data_dir
 
 AVAILABLE_TTS_VOICES: List[Tuple[str, str]] = [
     ("vi-VN-HoaiMyNeural", "Tiếng Việt - Hoài My (Nữ, tự nhiên)"),
@@ -46,14 +49,24 @@ AVAILABLE_TTS_VOICES: List[Tuple[str, str]] = [
     ("en-US-AriaNeural", "English (US) - Aria (Female, natural)"),
     ("en-US-GuyNeural", "English (US) - Guy (Male, natural)"),
     ("en-GB-SoniaNeural", "English (UK) - Sonia (Female, natural)"),
-    ("sapi5:default", "Windows Offline (SAPI5 mặc định trên máy)"),
+    ("sapi5:default", "Windows Offline Siêu Nhanh (SAPI5 trên máy)"),
 ]
 
 
-def play_beep(freq: int = 880, duration_ms: int = 100) -> None:
+def play_beep(freq: int = 880, duration_ms: int = 90) -> None:
     if winsound is not None:
         try:
             winsound.Beep(freq, duration_ms)
+        except Exception:
+            pass
+
+
+def play_ack_chime() -> None:
+    """Phát âm thanh xác nhận ngắn 2 nốt tăng dần cực nhanh (~90ms) ngay khi nhận lệnh."""
+    if winsound is not None:
+        try:
+            winsound.Beep(740, 45)
+            winsound.Beep(1046, 55)
         except Exception:
             pass
 
@@ -130,13 +143,23 @@ def resolve_bilingual_transcript(
     return vi
 
 
+def tts_cache_key(text: str, voice: str, rate: str) -> str:
+    raw = f"{voice}|{rate}|{text.strip()}".encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:24]
+
+
 class VoiceEngine:
-    def __init__(self, app_index: Optional[InstalledAppIndex] = None) -> None:
+    """Quản lý STT song ngữ, Wake Word nền và TTS tốc độ cao có Cache đĩa + phản hồi tức thì."""
+
+    def __init__(self, app_index: Optional[InstalledAppIndex] = None, cache_dir: Optional[Path] = None) -> None:
         self.app_index = app_index
+        self.cache_dir = cache_dir or (get_user_data_dir() / "tts_cache")
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
 
         self._tts_queue: queue.Queue = queue.Queue()
         self._tts_stop_event = threading.Event()
         self._is_speaking = threading.Event()
+        self._tts_play_lock = threading.Lock()
         self._tts_thread = threading.Thread(target=self._tts_worker, daemon=True)
         self._tts_thread.start()
 
@@ -187,7 +210,7 @@ class VoiceEngine:
         stt_mode: str = "bilingual",
         timeout: float = 7.0,
         phrase_limit: float = 25.0,
-        pause_threshold: float = 1.4,
+        pause_threshold: float = 1.3,
         beep: bool = True,
     ) -> Tuple[bool, str]:
         if sr is None:
@@ -217,7 +240,7 @@ class VoiceEngine:
                         self._calibrated = True
 
                     if beep:
-                        play_beep(920, 95)
+                        play_beep(920, 85)
 
                     start_time = time.time()
                     speech_started = False
@@ -254,7 +277,7 @@ class VoiceEngine:
                                     pre_roll.pop(0)
 
             if beep:
-                play_beep(580, 85)
+                play_beep(580, 75)
 
             if self._listen_cancel_event.is_set():
                 return False, "CANCELLED"
@@ -330,8 +353,8 @@ class VoiceEngine:
     def _capture_vad_phrase(
         self,
         max_wait_sec: float = 2.5,
-        pause_sec: float = 1.1,
-        max_phrase_sec: float = 10.0,
+        pause_sec: float = 1.0,
+        max_phrase_sec: float = 12.0,
     ) -> Optional["sr.AudioData"]:
         with self._mic_lock:
             with sr.Microphone() as source:
@@ -390,7 +413,6 @@ class VoiceEngine:
         on_error: Callable[[str], None],
     ) -> None:
         targets = [w.strip() for w in wake_words if w.strip()]
-
         try:
             with self._mic_lock:
                 with sr.Microphone():
@@ -405,7 +427,7 @@ class VoiceEngine:
                 continue
 
             try:
-                audio = self._capture_vad_phrase(max_wait_sec=2.5, pause_sec=1.1, max_phrase_sec=12.0)
+                audio = self._capture_vad_phrase(max_wait_sec=2.5, pause_sec=1.0, max_phrase_sec=12.0)
             except OSError as exc:
                 on_error(f"Lỗi micro khi nghe rảnh tay: {exc}")
                 time.sleep(2.0)
@@ -426,14 +448,14 @@ class VoiceEngine:
                 on_detected(trailing_cmd)
                 continue
 
-            play_beep(920, 95)
+            play_beep(920, 85)
             on_prompt_command()
             wait_s = time.time()
-            while self._is_speaking.is_set() and (time.time() - wait_s < 1.8):
-                time.sleep(0.1)
+            while self._is_speaking.is_set() and (time.time() - wait_s < 1.5):
+                time.sleep(0.08)
 
             try:
-                follow_audio = self._capture_vad_phrase(max_wait_sec=5.0, pause_sec=1.4, max_phrase_sec=15.0)
+                follow_audio = self._capture_vad_phrase(max_wait_sec=5.0, pause_sec=1.3, max_phrase_sec=15.0)
                 if follow_audio is not None:
                     f_ok, f_text = self._transcribe_audio(follow_audio, stt_mode=stt_mode)
                     if f_ok and f_text:
@@ -441,10 +463,65 @@ class VoiceEngine:
             except OSError:
                 continue
 
-    def speak(self, text: str, voice: str = "vi-VN-HoaiMyNeural", rate: str = "+0%") -> None:
+    # ------------------------------------------------------------------
+    # TTS SIÊU TỐC: Cache đĩa + Nạp trước (pre-warm) + Phản hồi tức thì
+    # ------------------------------------------------------------------
+    def _cache_file_for(self, text: str, voice: str, rate: str) -> Path:
+        return self.cache_dir / f"{tts_cache_key(text, voice, rate)}.mp3"
+
+    def prewarm_phrases(self, phrases: List[str], voice: str, rate: str) -> None:
+        """Tải sẵn file âm thanh của các câu ngắn hay dùng vào cache ngay khi mở app."""
+        if edge_tts is None or str(voice).startswith("sapi5:"):
+            return
+
+        def _bg_warm() -> None:
+            loop = asyncio.new_event_loop()
+            try:
+                for p in phrases:
+                    clean = p.strip()
+                    if not clean:
+                        continue
+                    cfile = self._cache_file_for(clean, voice, rate)
+                    if cfile.exists() and cfile.stat().st_size > 100:
+                        continue
+                    try:
+                        loop.run_until_complete(self._synthesize_edge_tts(clean, str(cfile), voice=voice, rate=rate))
+                    except Exception:
+                        pass
+            finally:
+                loop.close()
+
+        threading.Thread(target=_bg_warm, daemon=True).start()
+
+    def play_instant_ack(self, phrase: str = "Đã nhận.", voice: str = "vi-VN-HoaiMyNeural", rate: str = "+15%") -> None:
+        """Phát ngay tiếng xác nhận (< 50ms) và đọc 'Đã nhận' nếu đã có sẵn trong cache."""
+        def _ack_worker() -> None:
+            play_ack_chime()
+            if not phrase.strip():
+                return
+            cfile = self._cache_file_for(phrase.strip(), voice, rate)
+            if cfile.exists() and cfile.stat().st_size > 100:
+                self._tts_stop_event.clear()
+                self._is_speaking.set()
+                try:
+                    self._play_mp3_windows(str(cfile))
+                finally:
+                    self._is_speaking.clear()
+
+        threading.Thread(target=_ack_worker, daemon=True).start()
+
+    def speak(
+        self,
+        text: str,
+        voice: str = "vi-VN-HoaiMyNeural",
+        rate: str = "+15%",
+        interrupt: bool = True,
+    ) -> None:
         clean = text.strip()
         if not clean:
             return
+        if interrupt:
+            self.stop_speaking()
         self._tts_stop_event.clear()
         self._tts_queue.put((clean, voice, rate))
 
@@ -471,34 +548,49 @@ class VoiceEngine:
     def _play_mp3_windows(self, mp3_path: str) -> bool:
         if os.name != "nt":
             return False
-        try:
-            winmm = ctypes.windll.winmm
-            self._stop_mci_audio()
-            rc_open = winmm.mciSendStringW(f'open "{mp3_path}" type mpegvideo alias eddie_tts', None, 0, 0)
-            if rc_open != 0:
+        with self._tts_play_lock:
+            try:
+                winmm = ctypes.windll.winmm
+                self._stop_mci_audio()
+                rc_open = winmm.mciSendStringW(f'open "{mp3_path}" type mpegvideo alias eddie_tts', None, 0, 0)
+                if rc_open != 0:
+                    return False
+                winmm.mciSendStringW("play eddie_tts", None, 0, 0)
+
+                status_buf = ctypes.create_unicode_buffer(64)
+                while not self._tts_stop_event.is_set():
+                    winmm.mciSendStringW("status eddie_tts mode", status_buf, 64, 0)
+                    if status_buf.value.lower() != "playing":
+                        break
+                    time.sleep(0.05)
+
+                self._stop_mci_audio()
+                return True
+            except Exception:
                 return False
-            winmm.mciSendStringW("play eddie_tts", None, 0, 0)
 
-            status_buf = ctypes.create_unicode_buffer(64)
-            while not self._tts_stop_event.is_set():
-                winmm.mciSendStringW("status eddie_tts mode", status_buf, 64, 0)
-                if status_buf.value.lower() != "playing":
-                    break
-                time.sleep(0.1)
-
-            self._stop_mci_audio()
-            return True
-        except Exception:
-            return False
+    def _prune_cache_if_needed(self, max_files: int = 80) -> None:
+        try:
+            mp3s = sorted(self.cache_dir.glob("*.mp3"), key=lambda p: p.stat().st_mtime, reverse=True)
+            for old in mp3s[max_files:]:
+                try:
+                    old.unlink()
+                except OSError:
+                    pass
+        except OSError:
+            pass
 
     def _tts_worker(self) -> None:
         sapi_engine = None
         if pyttsx3 is not None:
             try:
                 sapi_engine = pyttsx3.init()
-                sapi_engine.setProperty("rate", 175)
+                sapi_engine.setProperty("rate", 190)
             except Exception:
                 sapi_engine = None
+
+        # Giữ 1 event loop cố định cho toàn bộ vòng đời app giúp giảm độ trễ khởi tạo Edge TTS
+        tts_loop = asyncio.new_event_loop()
 
         while True:
             item = self._tts_queue.get()
@@ -508,30 +600,27 @@ class VoiceEngine:
             if self._tts_stop_event.is_set():
                 continue
 
-            spoken = re.sub(r"https?://\S+", "đường dẫn web", raw_text)
+            spoken = re.sub(r"https?://\S+", "trang web", raw_text)
             spoken = spoken.replace("->", ". ").replace("\n", ". ").strip()
-            if len(spoken) > 320:
-                spoken = spoken[:320] + "..."
+            spoken = re.sub(r"\s+", " ", spoken)
+            if len(spoken) > 260:
+                spoken = spoken[:260] + "..."
 
             self._is_speaking.set()
             played = False
             try:
                 if edge_tts is not None and not str(voice).startswith("sapi5:"):
-                    tmp_mp3 = ""
+                    cfile = self._cache_file_for(spoken, voice, rate)
                     try:
-                        fd, tmp_mp3 = tempfile.mkstemp(suffix=".mp3", prefix="eddie_tts_")
-                        os.close(fd)
-                        asyncio.run(self._synthesize_edge_tts(spoken, tmp_mp3, voice=voice, rate=rate))
-                        if not self._tts_stop_event.is_set() and os.path.exists(tmp_mp3) and os.path.getsize(tmp_mp3) > 0:
-                            played = self._play_mp3_windows(tmp_mp3)
+                        if not (cfile.exists() and cfile.stat().st_size > 100):
+                            tts_loop.run_until_complete(
+                                self._synthesize_edge_tts(spoken, str(cfile), voice=voice, rate=rate)
+                            )
+                            self._prune_cache_if_needed()
+                        if not self._tts_stop_event.is_set() and cfile.exists() and cfile.stat().st_size > 100:
+                            played = self._play_mp3_windows(str(cfile))
                     except Exception:
                         played = False
-                    finally:
-                        if tmp_mp3 and os.path.exists(tmp_mp3):
-                            try:
-                                os.remove(tmp_mp3)
-                            except OSError:
-                                pass
 
                 if not played and sapi_engine is not None and not self._tts_stop_event.is_set():
                     try:
@@ -540,7 +629,7 @@ class VoiceEngine:
                     except Exception:
                         pass
             finally:
-                time.sleep(0.2)
+                time.sleep(0.1)
                 self._is_speaking.clear()
 
     @staticmethod

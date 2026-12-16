@@ -1,4 +1,4 @@
-"""Điểm khởi chạy chính cho EDDIE Assistant v5 (Hỗ trợ --minimized khi khởi động cùng Windows)."""
+"""Điểm khởi chạy chính cho EDDIE Assistant v6."""
 
 import argparse
 import sys
@@ -12,7 +12,7 @@ from core.voice import VoiceEngine
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="EDDIE Assistant v5 - Trợ lý ảo cá nhân trên Windows")
+    parser = argparse.ArgumentParser(description="EDDIE Assistant v6 - Trợ lý ảo cá nhân trên Windows")
     parser.add_argument("--cmd", type=str, help="Chạy nhanh một câu lệnh từ dòng lệnh rồi thoát")
     parser.add_argument("--cli", action="store_true", help="Mở chế độ tương tác dòng lệnh (CLI)")
     parser.add_argument("--minimized", action="store_true", help="Khởi động ẩn xuống khay hệ thống")

@@ -18,13 +18,13 @@ LANG = {
         "btn_settings": "Cài đặt",
         "btn_tray": "Chạy ngầm",
         "btn_clear": "Xóa log",
-        "chk_dry_run": "Chạy thử (Dry-run)",
+        "chk_dry_run": "Chạy thử",
         "chk_tts": "Đọc phản hồi",
         "chk_wake": "Gọi rảnh tay (EDDIE)",
         "chk_startup": "Khởi động cùng Windows",
         "chk_silent_bg": "Ẩn cửa sổ khi gọi ngầm",
         "lbl_stt_mode": "Ngôn ngữ nghe:",
-        "input_placeholder": "Nhập hoặc nói lệnh (vd: mở youtube và facebook, EDDIE mở Notion...)",
+        "input_placeholder": "Nhập/nói lệnh (vd: mở video come my way trên youtube, meta TFT, tư vấn bàn đấu này...)",
         "tray_show": "Mở trợ lý EDDIE",
         "tray_listen": "Ra lệnh giọng nói ngay",
         "tray_update": "Kiểm tra cập nhật",
@@ -34,17 +34,21 @@ LANG = {
         "lbl_stt_lang": "Chế độ nhận diện giọng nói:",
         "lbl_tts_lang": "Ngôn ngữ đọc phản hồi:",
         "lbl_tts_voice": "Giọng đọc phản hồi (Tiếng Việt / Tiếng Anh):",
-        "lbl_tts_rate": "Tốc độ đọc phản hồi:",
-        "btn_test_voice": "Nghe thử giọng đọc",
+        "lbl_tts_rate": "Tốc độ đọc phản hồi (khuyên dùng +15% cho nhanh):",
+        "lbl_tts_instant_ack": "Phát phản hồi âm thanh tức thì ngay khi nhận yêu cầu",
+        "lbl_yt_history": "Tự quét lịch sử xem & danh sách phát YouTube trên trình duyệt",
+        "lbl_yt_app_win": "Mở video YouTube trong cửa sổ ứng dụng riêng (tách khỏi tab Edge)",
+        "lbl_screen_assist": "Cho phép nhìn màn hình khi bạn hỏi gợi ý game / phần mềm (TFT...)",
+        "btn_test_voice": "Nghe thử giọng đọc (tức thì)",
         "lbl_ai_provider": "Chế độ bộ não (tiết kiệm API):",
         "lbl_gemini_key": "Gemini API Key (Free tại aistudio.google.com):",
-        "lbl_gemini_model": "Model Gemini (Flash-Lite miễn phí):",
+        "lbl_gemini_model": "Model Gemini (hỗ trợ tìm kiếm web & nhìn màn hình):",
         "lbl_openai_key": "OpenAI API Key:",
         "lbl_openai_model": "Model OpenAI:",
         "lbl_ollama_url": "Địa chỉ Ollama (AI offline miễn phí):",
         "lbl_ollama_model": "Model Ollama:",
         "lbl_github_repo": "Kho GitHub cập nhật (vd: user/eddie-assistant):",
-        "lbl_auto_check_update": "Tự kiểm tra bản cập nhật mới khi mở app:",
+        "lbl_auto_check_update": "Tự kiểm tra bản cập nhật mới khi mở app",
         "lbl_voice_hotkey": "Phím tắt gọi giọng nói (bấm lần 2 để gửi):",
         "lbl_toggle_hotkey": "Phím tắt ẩn/hiện cửa sổ:",
         "lbl_wake_words": "Từ khóa gọi rảnh tay (cách nhau bởi dấu phẩy):",
@@ -54,11 +58,10 @@ LANG = {
         "saved_ok": "Đã lưu cài đặt thành công.",
         "welcome_msg": (
             "Xin chào! EDDIE v{version} đã sẵn sàng:\n"
-            "• Gọi rảnh tay: Nói \"EDDIE, mở YouTube\" hoặc \"EDDIE, mở YouTube và Facebook\" bất cứ lúc nào.\n"
-            "• Phím tắt nhanh: Bấm [{voice_hk}] để ra lệnh bằng giọng nói, [{toggle_hk}] để ẩn/hiện cửa sổ.\n"
-            "• Ưu tiên mở phần mềm cài sẵn (Shortcut trên máy) trước khi mở trình duyệt.\n"
-            "• Bộ não Tự động thông minh: Xử lý offline -> Ollama cục bộ -> chỉ dùng Gemini API khi thật sự cần.\n"
-            "• Cập nhật trực tiếp: Nhập kho GitHub trong Cài đặt và bấm 'Cập nhật' để tự nâng cấp không mất dữ liệu.\n"
+            "• Phản hồi giọng nói siêu tốc: Có âm báo & giọng xác nhận ngay lập tức khi nhận lệnh, tự lưu cache giọng đọc.\n"
+            "• YouTube thông minh: Nói \"mở video come my way trên youtube\" -> tự quét lịch sử xem & playlist tìm video bạn hay bật nhất để phát ngay.\n"
+            "• Trợ lý Game & TFT: Nói \"meta TFT hiện tại\" để tra meta mới nhất, hoặc \"tư vấn bàn đấu này\" / \"gợi ý game tôi đang chơi\" để EDDIE xem màn hình và tư vấn trực tiếp.\n"
+            "• Phím tắt: [{voice_hk}] nói lệnh | [{toggle_hk}] ẩn/hiện cửa sổ.\n"
         ),
         "user_prefix": "Bạn",
         "user_voice_prefix": "Bạn (giọng nói)",
@@ -69,8 +72,10 @@ LANG = {
         "tray_hidden": "EDDIE đang chạy ngầm. Nói 'EDDIE, <lệnh>' hoặc bấm {voice_hk} để gọi.",
         "calibrated_ok": "Đã lọc ồn Mic (ngưỡng: {threshold}).",
         "listen_cancelled": "Đã hủy thu âm.",
-        "test_voice_sample_vi": "Xin chào, tôi là trợ lý ảo EDDIE. Tôi đã sẵn sàng hỗ trợ bạn.",
-        "test_voice_sample_en": "Hello, I am EDDIE, your personal assistant. Voice feedback is ready.",
+        "test_voice_sample_vi": "Xin chào, tôi là trợ lý EDDIE. Phản hồi giọng nói đã sẵn sàng.",
+        "test_voice_sample_en": "Hello, I am EDDIE. Fast voice feedback is ready.",
+        "ack_phrase_vi": "Đã nhận.",
+        "ack_phrase_en": "Got it.",
     },
     "en": {
         "app_title": "EDDIE Assistant — Personal AI Companion",
@@ -95,7 +100,7 @@ LANG = {
         "chk_startup": "Run at Windows Startup",
         "chk_silent_bg": "Stay hidden on wake",
         "lbl_stt_mode": "Speech Lang:",
-        "input_placeholder": "Type or speak a command (e.g., open youtube and facebook, EDDIE open Notion...)",
+        "input_placeholder": "Type/speak (e.g., play come my way on youtube, TFT meta, advise my current game...)",
         "tray_show": "Show EDDIE",
         "tray_listen": "Speak Command Now",
         "tray_update": "Check for Updates",
@@ -105,17 +110,21 @@ LANG = {
         "lbl_stt_lang": "Speech Recognition Mode:",
         "lbl_tts_lang": "Voice Reply Language:",
         "lbl_tts_voice": "Voice Reply Speaker:",
-        "lbl_tts_rate": "Voice Reply Speed:",
-        "btn_test_voice": "Test Selected Voice",
+        "lbl_tts_rate": "Voice Reply Speed (+15% recommended):",
+        "lbl_tts_instant_ack": "Play instant sound/voice confirmation upon command",
+        "lbl_yt_history": "Scan local browser YouTube history & bookmarks for most-watched videos",
+        "lbl_yt_app_win": "Open YouTube video in dedicated app window (separate from Edge tabs)",
+        "lbl_screen_assist": "Allow on-demand screen inspection for game/app coaching (TFT...)",
+        "btn_test_voice": "Test Selected Voice (Instant)",
         "lbl_ai_provider": "Smart Brain Mode:",
         "lbl_gemini_key": "Gemini API Key (Free at aistudio.google.com):",
-        "lbl_gemini_model": "Gemini Model:",
+        "lbl_gemini_model": "Gemini Model (supports web search & screen vision):",
         "lbl_openai_key": "OpenAI API Key:",
         "lbl_openai_model": "OpenAI Model:",
         "lbl_ollama_url": "Ollama URL (Free local AI):",
         "lbl_ollama_model": "Ollama Model:",
         "lbl_github_repo": "GitHub Repo for Auto-Update (owner/repo):",
-        "lbl_auto_check_update": "Auto-check updates on startup:",
+        "lbl_auto_check_update": "Auto-check updates on startup",
         "lbl_voice_hotkey": "Voice Hotkey:",
         "lbl_toggle_hotkey": "Toggle Window Hotkey:",
         "lbl_wake_words": "Hands-free Wake Words (comma separated):",
@@ -125,10 +134,9 @@ LANG = {
         "saved_ok": "Settings saved successfully.",
         "welcome_msg": (
             "Hello! EDDIE v{version} is ready:\n"
-            "• Hands-free Wake: Say \"EDDIE, open YouTube\" or \"EDDIE, open YouTube and Facebook\" anytime.\n"
-            "• Global Hotkeys: [{voice_hk}] to speak, [{toggle_hk}] to show/hide window.\n"
-            "• Shortcut-First Launching: Prioritizes local desktop shortcuts before opening browser URLs.\n"
-            "• Smart Auto-Routing Brain: Offline rules -> Local Ollama -> Gemini API only when needed.\n"
+            "• Instant Voice Feedback: Cached neural voice + immediate acknowledgment when receiving commands.\n"
+            "• Smart YouTube History: Say \"play come my way on youtube\" to auto-play your most-watched match.\n"
+            "• Game & TFT Coach: Ask \"current TFT meta\" or \"advise my current game\" for live screen coaching.\n"
         ),
         "user_prefix": "You",
         "user_voice_prefix": "You (voice)",
@@ -139,8 +147,10 @@ LANG = {
         "tray_hidden": "EDDIE is running in tray. Say 'EDDIE, <command>' or press {voice_hk}.",
         "calibrated_ok": "Mic calibrated (threshold: {threshold}).",
         "listen_cancelled": "Recording cancelled.",
-        "test_voice_sample_vi": "Xin chào, tôi là trợ lý ảo EDDIE. Tôi đã sẵn sàng hỗ trợ bạn.",
-        "test_voice_sample_en": "Hello, I am EDDIE, your personal assistant. Voice feedback is ready.",
+        "test_voice_sample_vi": "Xin chào, tôi là trợ lý EDDIE. Phản hồi giọng nói đã sẵn sàng.",
+        "test_voice_sample_en": "Hello, I am EDDIE. Fast voice feedback is ready.",
+        "ack_phrase_vi": "Đã nhận.",
+        "ack_phrase_en": "Got it.",
     },
 }
 

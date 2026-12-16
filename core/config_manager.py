@@ -1,4 +1,4 @@
-"""Quản lý đường dẫn lưu dữ liệu bền vững (tương thích Bộ cài đặt Windows & PyInstaller) và config.json."""
+"""Quản lý đường dẫn lưu dữ liệu bền vững (%APPDATA%\\EDDIEAssistant) và config.json."""
 
 import copy
 import json
@@ -13,9 +13,13 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "language": "vi",
     "stt_language": "bilingual",
     "tts_enabled": True,
+    "tts_instant_ack": True,
     "tts_language": "vi-VN",
     "tts_voice": "vi-VN-HoaiMyNeural",
-    "tts_rate": "+0%",
+    "tts_rate": "+15%",
+    "allow_browser_history_scan": True,
+    "youtube_open_in_app_window": True,
+    "allow_screen_analysis": True,
     "ai_provider": "auto_smart",
     "gemini_api_key": "",
     "gemini_model": "gemini-3.5-flash-lite",
@@ -30,7 +34,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "wake_silent_background": True,
     "voice_hotkey": "ctrl+alt+space",
     "toggle_hotkey": "ctrl+alt+e",
-    "speech_pause_threshold": 1.4,
+    "speech_pause_threshold": 1.3,
     "speech_phrase_limit": 25,
     "dry_run_default": False,
     "wake_words": ["eddie", "eddy", "edi", "ê đi", "ét đi", "e đi", "hey eddie", "hey trợ lý"],
@@ -39,6 +43,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "tên phai": "Teamfight Tactics",
         "team fight tatic": "Teamfight Tactics",
         "team fight tactics": "Teamfight Tactics",
+        "teams fight tatic": "Teamfight Tactics",
         "camera quay": "come my way",
         "nô sần": "Notion",
         "no sần": "Notion",
@@ -74,6 +79,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "drive": "https://drive.google.com",
         "google drive": "https://drive.google.com",
         "notion web": "https://www.notion.so",
+        "tft meta": "https://www.metatft.com/comps",
     },
     "apps": {
         "notepad": "notepad.exe",
