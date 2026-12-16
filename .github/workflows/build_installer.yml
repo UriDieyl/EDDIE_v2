@@ -1,4 +1,4 @@
-name: Build EDDIE v5 Installer & Release
+name: Build EDDIE v6 Installer & Release
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Version tag to publish GitHub Release (e.g. v5.0.0) - leave empty for build only'
+        description: 'Version tag to publish GitHub Release (e.g. v6.0.0) - leave empty for build only'
         required: false
         default: ''
 
@@ -42,13 +42,13 @@ jobs:
       - name: Build Windows Installer (Inno Setup)
         shell: pwsh
         run: |
-          $ver = if ("${{ github.event.inputs.release_tag }}" -ne "") { "${{ github.event.inputs.release_tag }}".TrimStart('v') } elseif ("${{ github.ref_name }}".StartsWith("v")) { "${{ github.ref_name }}".TrimStart('v') } else { "5.0.0" }
+          $ver = if ("${{ github.event.inputs.release_tag }}" -ne "") { "${{ github.event.inputs.release_tag }}".TrimStart('v') } elseif ("${{ github.ref_name }}".StartsWith("v")) { "${{ github.ref_name }}".TrimStart('v') } else { "6.0.0" }
           iscc "/DAppVersion=$ver" installer.iss
 
       - name: Upload Installer & EXE Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: EDDIEAssistant-v5-Installer
+          name: EDDIEAssistant-v6-Installer
           path: |
             installer_out/EDDIEAssistant_Setup.exe
             dist/EDDIEAssistant.exe
