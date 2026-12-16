@@ -1,0 +1,19 @@
+EDDIE ASSISTANT v5.0.0 - HUONG DAN CAI DAT & CAP NHAT TU DONG
+==============================================================
+
+1. CAI DAT THANH PHAN MEM CHINH THUC TREN WINDOWS:
+   - Cach A (Tren may): Nhap dup 1_TAO_BO_CAI_DAT.bat -> tao ra EDDIEAssistant_Setup.exe -> nhap dup de cai vao Windows.
+   - Cach B (Qua GitHub): Tai thu muc nay len GitHub -> vao tab Actions -> chay "Build EDDIE v5 Installer & Release" ->
+     tai EDDIEAssistant_Setup.exe va cai dat nhu phan mem binh thuong.
+
+2. CAP NHAT PHIEN BAN MOI TRUC TIEP TRONG APP (KHONG MAT CAI DAT):
+   - Khi ban up code moi len GitHub va chay Actions co dien "release_tag" (vd: v5.1.0),
+   - Tren phan mem EDDIE dang cai san trong may, bam nut "Cap nhat" -> app tu tai EDDIEAssistant_Setup.exe moi
+     va cai de len ban cu, giu nguyen API Key, Phim tat va Plugin!
+
+3. CAC TINH NANG NOI BAT:
+   - Uu tien mo Shortcut cai san tren may (vd: YouTube App/PWA tach biet khoi Edge).
+   - Tach nhieu yeu cau trong 1 cau: "mo youtube va facebook" -> mo ca 2 ung dung.
+   - Goi ranh tay: "EDDIE, mo YouTube" hoac bam phim tat Ctrl + Alt + Space.
+   - Bo nao tu dong tiet kiem API: Offline -> Ollama cuc bo -> Gemini API.
+   - Khoi dong cung Windows (tich o "Khoi dong cung Windows" tren man hinh chinh).

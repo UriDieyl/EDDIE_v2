@@ -1,0 +1,156 @@
+"""Từ điển song ngữ Việt - Anh cho toàn bộ giao diện và thông báo."""
+
+LANG = {
+    "vi": {
+        "app_title": "EDDIE Assistant — Trợ Lý Ảo Cá Nhân",
+        "status_ready": "Sẵn sàng • {voice_hk}",
+        "status_wake_ready": "Đang nghe gọi rảnh tay (EDDIE) • {voice_hk}",
+        "status_processing": "Đang xử lý yêu cầu...",
+        "status_listening": "Đang nghe lệnh... (bấm 'Dừng & Gửi' hoặc {voice_hk})",
+        "status_calibrating": "Đang đo tiếng ồn phòng (giữ yên 1 giây)...",
+        "btn_send": "Thực thi",
+        "btn_mic": "Nói",
+        "btn_stop_mic": "Dừng & Gửi",
+        "btn_cancel_mic": "Hủy",
+        "btn_stop_tts": "Dừng đọc",
+        "btn_calibrate": "Lọc ồn Mic",
+        "btn_update": "Cập nhật",
+        "btn_settings": "Cài đặt",
+        "btn_tray": "Chạy ngầm",
+        "btn_clear": "Xóa log",
+        "chk_dry_run": "Chạy thử (Dry-run)",
+        "chk_tts": "Đọc phản hồi",
+        "chk_wake": "Gọi rảnh tay (EDDIE)",
+        "chk_startup": "Khởi động cùng Windows",
+        "chk_silent_bg": "Ẩn cửa sổ khi gọi ngầm",
+        "lbl_stt_mode": "Ngôn ngữ nghe:",
+        "input_placeholder": "Nhập hoặc nói lệnh (vd: mở youtube và facebook, EDDIE mở Notion...)",
+        "tray_show": "Mở trợ lý EDDIE",
+        "tray_listen": "Ra lệnh giọng nói ngay",
+        "tray_update": "Kiểm tra cập nhật",
+        "tray_quit": "Thoát hoàn toàn",
+        "settings_title": "Cài đặt EDDIE Assistant",
+        "lbl_lang": "Ngôn ngữ giao diện:",
+        "lbl_stt_lang": "Chế độ nhận diện giọng nói:",
+        "lbl_tts_lang": "Ngôn ngữ đọc phản hồi:",
+        "lbl_tts_voice": "Giọng đọc phản hồi (Tiếng Việt / Tiếng Anh):",
+        "lbl_tts_rate": "Tốc độ đọc phản hồi:",
+        "btn_test_voice": "Nghe thử giọng đọc",
+        "lbl_ai_provider": "Chế độ bộ não (tiết kiệm API):",
+        "lbl_gemini_key": "Gemini API Key (Free tại aistudio.google.com):",
+        "lbl_gemini_model": "Model Gemini (Flash-Lite miễn phí):",
+        "lbl_openai_key": "OpenAI API Key:",
+        "lbl_openai_model": "Model OpenAI:",
+        "lbl_ollama_url": "Địa chỉ Ollama (AI offline miễn phí):",
+        "lbl_ollama_model": "Model Ollama:",
+        "lbl_github_repo": "Kho GitHub cập nhật (vd: user/eddie-assistant):",
+        "lbl_auto_check_update": "Tự kiểm tra bản cập nhật mới khi mở app:",
+        "lbl_voice_hotkey": "Phím tắt gọi giọng nói (bấm lần 2 để gửi):",
+        "lbl_toggle_hotkey": "Phím tắt ẩn/hiện cửa sổ:",
+        "lbl_wake_words": "Từ khóa gọi rảnh tay (cách nhau bởi dấu phẩy):",
+        "lbl_pause_sec": "Thời gian ngắt câu khi im lặng (giây):",
+        "btn_check_update_now": "Kiểm tra & Cập nhật ngay",
+        "btn_save": "Lưu cài đặt",
+        "saved_ok": "Đã lưu cài đặt thành công.",
+        "welcome_msg": (
+            "Xin chào! EDDIE v{version} đã sẵn sàng:\n"
+            "• Gọi rảnh tay: Nói \"EDDIE, mở YouTube\" hoặc \"EDDIE, mở YouTube và Facebook\" bất cứ lúc nào.\n"
+            "• Phím tắt nhanh: Bấm [{voice_hk}] để ra lệnh bằng giọng nói, [{toggle_hk}] để ẩn/hiện cửa sổ.\n"
+            "• Ưu tiên mở phần mềm cài sẵn (Shortcut trên máy) trước khi mở trình duyệt.\n"
+            "• Bộ não Tự động thông minh: Xử lý offline -> Ollama cục bộ -> chỉ dùng Gemini API khi thật sự cần.\n"
+            "• Cập nhật trực tiếp: Nhập kho GitHub trong Cài đặt và bấm 'Cập nhật' để tự nâng cấp không mất dữ liệu.\n"
+        ),
+        "user_prefix": "Bạn",
+        "user_voice_prefix": "Bạn (giọng nói)",
+        "bot_prefix": "EDDIE",
+        "hotkey_voice_active": "Phím tắt giọng nói: {hotkey}",
+        "hotkey_toggle_active": "Phím tắt ẩn/hiện cửa sổ: {hotkey}",
+        "hotkey_error": "Không thể đăng ký phím tắt '{hotkey}' (thử phím khác hoặc Run as administrator).",
+        "tray_hidden": "EDDIE đang chạy ngầm. Nói 'EDDIE, <lệnh>' hoặc bấm {voice_hk} để gọi.",
+        "calibrated_ok": "Đã lọc ồn Mic (ngưỡng: {threshold}).",
+        "listen_cancelled": "Đã hủy thu âm.",
+        "test_voice_sample_vi": "Xin chào, tôi là trợ lý ảo EDDIE. Tôi đã sẵn sàng hỗ trợ bạn.",
+        "test_voice_sample_en": "Hello, I am EDDIE, your personal assistant. Voice feedback is ready.",
+    },
+    "en": {
+        "app_title": "EDDIE Assistant — Personal AI Companion",
+        "status_ready": "Ready • {voice_hk}",
+        "status_wake_ready": "Hands-free Wake Active (EDDIE) • {voice_hk}",
+        "status_processing": "Processing...",
+        "status_listening": "Listening... (click 'Stop & Send' or {voice_hk})",
+        "status_calibrating": "Calibrating room noise (stay quiet 1s)...",
+        "btn_send": "Run",
+        "btn_mic": "Speak",
+        "btn_stop_mic": "Stop & Send",
+        "btn_cancel_mic": "Cancel",
+        "btn_stop_tts": "Stop Voice",
+        "btn_calibrate": "Mic Noise",
+        "btn_update": "Update",
+        "btn_settings": "Settings",
+        "btn_tray": "Hide to Tray",
+        "btn_clear": "Clear",
+        "chk_dry_run": "Dry-run",
+        "chk_tts": "Voice Reply",
+        "chk_wake": "Hands-free Wake (EDDIE)",
+        "chk_startup": "Run at Windows Startup",
+        "chk_silent_bg": "Stay hidden on wake",
+        "lbl_stt_mode": "Speech Lang:",
+        "input_placeholder": "Type or speak a command (e.g., open youtube and facebook, EDDIE open Notion...)",
+        "tray_show": "Show EDDIE",
+        "tray_listen": "Speak Command Now",
+        "tray_update": "Check for Updates",
+        "tray_quit": "Quit",
+        "settings_title": "EDDIE Assistant Settings",
+        "lbl_lang": "Interface Language:",
+        "lbl_stt_lang": "Speech Recognition Mode:",
+        "lbl_tts_lang": "Voice Reply Language:",
+        "lbl_tts_voice": "Voice Reply Speaker:",
+        "lbl_tts_rate": "Voice Reply Speed:",
+        "btn_test_voice": "Test Selected Voice",
+        "lbl_ai_provider": "Smart Brain Mode:",
+        "lbl_gemini_key": "Gemini API Key (Free at aistudio.google.com):",
+        "lbl_gemini_model": "Gemini Model:",
+        "lbl_openai_key": "OpenAI API Key:",
+        "lbl_openai_model": "OpenAI Model:",
+        "lbl_ollama_url": "Ollama URL (Free local AI):",
+        "lbl_ollama_model": "Ollama Model:",
+        "lbl_github_repo": "GitHub Repo for Auto-Update (owner/repo):",
+        "lbl_auto_check_update": "Auto-check updates on startup:",
+        "lbl_voice_hotkey": "Voice Hotkey:",
+        "lbl_toggle_hotkey": "Toggle Window Hotkey:",
+        "lbl_wake_words": "Hands-free Wake Words (comma separated):",
+        "lbl_pause_sec": "Silence pause threshold (seconds):",
+        "btn_check_update_now": "Check & Install Update Now",
+        "btn_save": "Save Settings",
+        "saved_ok": "Settings saved successfully.",
+        "welcome_msg": (
+            "Hello! EDDIE v{version} is ready:\n"
+            "• Hands-free Wake: Say \"EDDIE, open YouTube\" or \"EDDIE, open YouTube and Facebook\" anytime.\n"
+            "• Global Hotkeys: [{voice_hk}] to speak, [{toggle_hk}] to show/hide window.\n"
+            "• Shortcut-First Launching: Prioritizes local desktop shortcuts before opening browser URLs.\n"
+            "• Smart Auto-Routing Brain: Offline rules -> Local Ollama -> Gemini API only when needed.\n"
+        ),
+        "user_prefix": "You",
+        "user_voice_prefix": "You (voice)",
+        "bot_prefix": "EDDIE",
+        "hotkey_voice_active": "Voice hotkey active: {hotkey}",
+        "hotkey_toggle_active": "Toggle hotkey active: {hotkey}",
+        "hotkey_error": "Could not register hotkey '{hotkey}' (try another or Run as administrator).",
+        "tray_hidden": "EDDIE is running in tray. Say 'EDDIE, <command>' or press {voice_hk}.",
+        "calibrated_ok": "Mic calibrated (threshold: {threshold}).",
+        "listen_cancelled": "Recording cancelled.",
+        "test_voice_sample_vi": "Xin chào, tôi là trợ lý ảo EDDIE. Tôi đã sẵn sàng hỗ trợ bạn.",
+        "test_voice_sample_en": "Hello, I am EDDIE, your personal assistant. Voice feedback is ready.",
+    },
+}
+
+
+def tr(lang: str, key: str, default_text: str = "", *extra_args, **kwargs) -> str:
+    pack = LANG.get(lang, LANG["vi"])
+    text = pack.get(key) or LANG["vi"].get(key) or default_text or key
+    if kwargs:
+        try:
+            return text.format(**kwargs)
+        except Exception:
+            return text
+    return text

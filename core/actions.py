@@ -1,0 +1,586 @@
+"""Bộ thực thi tác vụ hệ thống Windows, ưu tiên Shortcut cài sẵn trên máy, UI Automation và quản lý file."""
+
+import ctypes
+import json
+import os
+import shutil
+import subprocess
+import time
+import webbrowser
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple
+from urllib.parse import quote_plus
+
+import psutil
+import pyautogui
+import pyperclip
+
+try:
+    import screen_brightness_control as sbc
+except ImportError:
+    sbc = None
+
+from core.app_index import InstalledAppIndex
+from core.config_manager import ConfigManager
+
+PROTECTED_PROCESSES = {
+    "system",
+    "registry",
+    "smss.exe",
+    "csrss.exe",
+    "wininit.exe",
+    "services.exe",
+    "lsass.exe",
+    "winlogon.exe",
+    "explorer.exe",
+    "svchost.exe",
+}
+
+FILE_CATEGORIES = {
+    "Images": {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".svg"},
+    "Documents": {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".md", ".csv"},
+    "Audio_Video": {".mp3", ".wav", ".flac", ".mp4", ".mkv", ".avi", ".mov"},
+    "Code": {".py", ".js", ".ts", ".html", ".css", ".json", ".yaml", ".yml", ".ini", ".xml", ".cpp", ".cs"},
+    "Archives": {".zip", ".rar", ".7z", ".tar", ".gz"},
+    "Executables": {".exe", ".msi", ".bat", ".ps1"},
+}
+
+WEB_TLDS = (".com", ".vn", ".org", ".net", ".io", ".edu", ".gov", ".ai", ".app", ".me", ".tv")
+
+VK_VOLUME_MUTE = 0xAD
+VK_VOLUME_DOWN = 0xAE
+VK_VOLUME_UP = 0xAF
+
+
+class ActionExecutor:
+    def __init__(self, config: ConfigManager, app_index: Optional[InstalledAppIndex] = None) -> None:
+        self.config = config
+        self.app_index = app_index or InstalledAppIndex()
+        pyautogui.FAILSAFE = True
+
+    @staticmethod
+    def _launch_index_entry(entry: Tuple[str, str, str]) -> str:
+        disp_name, target, kind = entry
+        if kind == "uwp":
+            subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{target}"])
+            return f"Đã mở ứng dụng cài đặt trên máy: {disp_name}."
+        os.startfile(target)
+        return f"Đã mở ứng dụng (Shortcut): {disp_name}."
+
+    @staticmethod
+    def _find_local_program_exe(query: str) -> Optional[Path]:
+        q = query.strip().lower()
+        if not q:
+            return None
+        local_app = os.environ.get("LOCALAPPDATA")
+        program_roots: List[Path] = []
+        if local_app:
+            prog = Path(local_app) / "Programs"
+            if prog.exists():
+                program_roots.append(prog)
+        riot_dir = Path("C:/Riot Games")
+        if riot_dir.exists():
+            program_roots.append(riot_dir)
+
+        for proot in program_roots:
+            try:
+                for sub in proot.iterdir():
+                    if sub.is_dir() and q in sub.name.lower():
+                        exact_exe = sub / f"{sub.name}.exe"
+                        if exact_exe.exists():
+                            return exact_exe
+                        for exe in sub.glob("*.exe"):
+                            if "unins" not in exe.name.lower() and "update" not in exe.name.lower():
+                                return exe
+            except OSError:
+                continue
+        return None
+
+    def try_open_known_target(self, app_name: str) -> Optional[str]:
+        raw = app_name.strip().strip(".,!?\"'")
+        key = raw.lower()
+        if not key:
+            return None
+
+        # 1. Đường dẫn trực tiếp
+        direct_path = Path(raw).expanduser()
+        if direct_path.exists():
+            try:
+                os.startfile(str(direct_path))
+                return f"Đã mở: {direct_path}"
+            except OSError as exc:
+                return f"Lỗi khi mở '{direct_path}': {exc}"
+
+        # 2. Cấu hình ứng dụng người dùng tự khai báo trong config['apps']
+        apps_map: Dict[str, str] = self.config.get("apps", {})
+        mapped = apps_map.get(key)
+        if mapped:
+            if mapped.startswith(("http://", "https://")):
+                return self.open_web(mapped)
+            mapped_path = Path(mapped)
+            if mapped_path.exists():
+                try:
+                    os.startfile(str(mapped_path))
+                    return f"Đã mở ứng dụng: {raw}."
+                except OSError as exc:
+                    return f"Lỗi khi mở '{raw}': {exc}"
+            which_mapped = shutil.which(mapped) or shutil.which(f"{mapped}.exe")
+            if which_mapped:
+                try:
+                    subprocess.Popen([which_mapped])
+                    return f"Đã mở ứng dụng: {raw}."
+                except OSError as exc:
+                    return f"Lỗi khi mở '{raw}': {exc}"
+
+        # 3. ƯU TIÊN SHORTCUT TRÊN MÁY (.lnk / Desktop / Start Menu / Taskbar / Windows Apps)
+        shortcut_entry = self.app_index.find_best_match(raw, fuzzy_cutoff=0.78)
+        if shortcut_entry is not None:
+            try:
+                return self._launch_index_entry(shortcut_entry)
+            except OSError as exc:
+                return f"Lỗi khi mở shortcut '{shortcut_entry[0]}': {exc}"
+
+        # 4. Tìm trong PATH hoặc %LOCALAPPDATA%\Programs
+        which_exe = shutil.which(raw) or shutil.which(f"{raw}.exe")
+        if which_exe:
+            try:
+                subprocess.Popen([which_exe])
+                return f"Đã mở ứng dụng: {raw}."
+            except OSError as exc:
+                return f"Lỗi khi mở '{raw}': {exc}"
+
+        local_exe = self._find_local_program_exe(raw)
+        if local_exe is not None:
+            try:
+                os.startfile(str(local_exe))
+                return f"Đã mở ứng dụng: {local_exe.stem}."
+            except OSError as exc:
+                return f"Lỗi khi mở '{local_exe.stem}': {exc}"
+
+        # 5. Dự phòng: Mở qua trình duyệt nếu không cài app trên máy
+        websites_map: Dict[str, str] = self.config.get("websites", {})
+        if key in websites_map:
+            return self.open_web(websites_map[key])
+
+        if key.startswith(("http://", "https://")) or (
+            " " not in key and any(key.endswith(tld) or f"{tld}/" in key for tld in WEB_TLDS)
+        ):
+            return self.open_web(raw)
+
+        return None
+
+    def open_app(self, app_name: str) -> str:
+        raw = app_name.strip().strip(".,!?\"'")
+        if not raw:
+            return "Lỗi: Bạn chưa nhập tên ứng dụng hoặc trang web cần mở."
+        res = self.try_open_known_target(raw)
+        if res is not None:
+            return res
+        return (
+            f"Không tìm thấy phần mềm hay shortcut nào tên '{raw}' trên máy.\n"
+            f"Mẹo: Nếu vừa mới cài phần mềm, hãy nói 'cập nhật danh sách ứng dụng' hoặc mở 'mở web {raw}'."
+        )
+
+    def open_youtube_search(self, query: str) -> str:
+        clean = query.strip().strip(".,!?\"'")
+        if not clean or clean.lower() in {"video", "clip", "1 video", "một video"}:
+            yt_shortcut = self.app_index.find_best_match("youtube", fuzzy_cutoff=0.9)
+            if yt_shortcut is not None:
+                try:
+                    return self._launch_index_entry(yt_shortcut)
+                except OSError:
+                    pass
+            return self.open_web("https://www.youtube.com")
+
+        url = f"https://www.youtube.com/results?search_query={quote_plus(clean)}"
+        try:
+            webbrowser.open(url)
+            return f'Đã mở YouTube và tìm kiếm: "{clean}".'
+        except Exception as exc:
+            return f"Lỗi khi mở YouTube: {exc}"
+
+    def close_app(self, app_name: str, dry_run: bool = False) -> str:
+        raw = app_name.strip().lower()
+        if not raw:
+            return "Lỗi: Bạn chưa nhập tên ứng dụng cần đóng."
+
+        apps_map: Dict[str, str] = self.config.get("apps", {})
+        mapped = apps_map.get(raw, raw)
+        exe_hint = Path(mapped).name.lower()
+        exe_hint_exe = exe_hint if exe_hint.endswith(".exe") else f"{exe_hint}.exe"
+
+        if exe_hint_exe in PROTECTED_PROCESSES:
+            return f"Từ chối đóng '{exe_hint_exe}' vì đây là tiến trình hệ thống quan trọng của Windows."
+
+        matched: List[Any] = []
+        for proc in psutil.process_iter(["pid", "name"]):
+            try:
+                pname = (proc.info["name"] or "").lower()
+                if pname == exe_hint_exe or raw in pname:
+                    if pname not in PROTECTED_PROCESSES:
+                        matched.append(proc)
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
+
+        if not matched:
+            return f"Không tìm thấy ứng dụng '{app_name}' đang chạy."
+
+        if dry_run:
+            names = ", ".join(sorted({p.info["name"] for p in matched}))
+            return f"[Chạy thử] Sẽ đóng {len(matched)} tiến trình khớp với '{app_name}': {names}."
+
+        closed = 0
+        denied = 0
+        for proc in matched:
+            try:
+                proc.terminate()
+                closed += 1
+            except psutil.AccessDenied:
+                denied += 1
+            except psutil.NoSuchProcess:
+                continue
+
+        msg = f"Đã gửi lệnh đóng {closed} tiến trình của '{app_name}'."
+        if denied:
+            msg += f" ({denied} tiến trình yêu cầu quyền Administrator)."
+        return msg
+
+    def open_web(self, query_or_url: str) -> str:
+        text = query_or_url.strip()
+        if not text:
+            return "Lỗi: Chưa có địa chỉ web hoặc từ khóa tìm kiếm."
+
+        websites_map: Dict[str, str] = self.config.get("websites", {})
+        if text.lower() in websites_map:
+            url = websites_map[text.lower()]
+        elif text.startswith(("http://", "https://")):
+            url = text
+        elif "." in text and " " not in text:
+            url = f"https://{text}"
+        else:
+            url = f"https://www.google.com/search?q={quote_plus(text)}"
+
+        try:
+            webbrowser.open(url)
+            return f"Đã mở trình duyệt tới: {url}"
+        except Exception as exc:
+            return f"Lỗi khi mở trình duyệt: {exc}"
+
+    def set_volume(self, mode: str, steps: int = 5) -> str:
+        try:
+            user32 = ctypes.windll.user32
+            mode_low = mode.lower()
+            if mode_low == "mute":
+                user32.keybd_event(VK_VOLUME_MUTE, 0, 0, 0)
+                user32.keybd_event(VK_VOLUME_MUTE, 0, 2, 0)
+                return "Đã bật/tắt tiếng (Mute) hệ thống."
+
+            vk = VK_VOLUME_UP if mode_low == "up" else VK_VOLUME_DOWN
+            presses = max(1, min(50, int(steps) // 2 or 1))
+            for _ in range(presses):
+                user32.keybd_event(vk, 0, 0, 0)
+                user32.keybd_event(vk, 0, 2, 0)
+                time.sleep(0.02)
+            label = "tăng" if mode_low == "up" else "giảm"
+            return f"Đã {label} âm lượng khoảng {presses * 2}%."
+        except Exception as exc:
+            return f"Lỗi khi điều chỉnh âm lượng: {exc}"
+
+    def set_brightness(self, level: int) -> str:
+        if sbc is None:
+            return "Lỗi: Chưa cài thư viện 'screen-brightness-control'."
+        try:
+            clamped = max(0, min(100, int(level)))
+            sbc.set_brightness(clamped)
+            return f"Đã đặt độ sáng màn hình ở mức {clamped}%."
+        except Exception as exc:
+            return (
+                f"Không thể chỉnh độ sáng màn hình ({exc}). "
+                "Lưu ý: Một số màn hình rời không bật DDC/CI có thể không hỗ trợ chỉnh bằng phần mềm."
+            )
+
+    def toggle_wifi(self, enable: bool, interface_name: str = "Wi-Fi", dry_run: bool = False) -> str:
+        state = "enabled" if enable else "disabled"
+        action_vn = "bật" if enable else "tắt"
+        if dry_run:
+            return f"[Chạy thử] Sẽ chạy lệnh {action_vn} card mạng '{interface_name}'."
+
+        try:
+            proc = subprocess.run(
+                ["netsh", "interface", "set", "interface", interface_name, f"admin={state}"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            if proc.returncode == 0:
+                return f"Đã {action_vn} {interface_name} thành công."
+            err = (proc.stderr or proc.stdout).strip()
+            return (
+                f"Không thể {action_vn} {interface_name}. "
+                f"Windows yêu cầu chạy bằng quyền Administrator (Run as administrator). Chi tiết: {err}"
+            )
+        except Exception as exc:
+            return f"Lỗi khi thay đổi trạng thái Wi-Fi: {exc}"
+
+    def lock_screen(self, dry_run: bool = False) -> str:
+        if dry_run:
+            return "[Chạy thử] Sẽ khóa màn hình Windows ngay lập tức."
+        try:
+            ctypes.windll.user32.LockWorkStation()
+            return "Đã khóa màn hình Windows."
+        except Exception as exc:
+            return f"Lỗi khi khóa màn hình: {exc}"
+
+    def ui_type(self, text: str, delay_sec: float = 0.6) -> str:
+        try:
+            time.sleep(delay_sec)
+            old_clip = ""
+            try:
+                old_clip = pyperclip.paste()
+            except Exception:
+                pass
+            pyperclip.copy(text)
+            pyautogui.hotkey("ctrl", "v")
+            time.sleep(0.1)
+            if old_clip:
+                try:
+                    pyperclip.copy(old_clip)
+                except Exception:
+                    pass
+            return f'Đã nhập văn bản: "{text}"'
+        except Exception as exc:
+            return f"Lỗi khi nhập văn bản tự động: {exc}"
+
+    def ui_hotkey(self, keys: List[str], delay_sec: float = 0.4) -> str:
+        cleaned = [k.strip().lower() for k in keys if k.strip()]
+        if not cleaned:
+            return "Lỗi: Chưa chỉ định tổ hợp phím."
+        try:
+            time.sleep(delay_sec)
+            pyautogui.hotkey(*cleaned)
+            return f"Đã bấm tổ hợp phím: {' + '.join(cleaned)}"
+        except Exception as exc:
+            return f"Lỗi khi bấm phím tắt ({cleaned}): {exc}"
+
+    def ui_click(self, x: int, y: int, clicks: int = 1) -> str:
+        try:
+            pyautogui.click(x=int(x), y=int(y), clicks=int(clicks))
+            return f"Đã click ({clicks} lần) tại tọa độ ({x}, {y})."
+        except Exception as exc:
+            return f"Lỗi khi click chuột tại ({x}, {y}): {exc}"
+
+    @staticmethod
+    def _create_backup(path: Path) -> Path:
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        backup_path = path.with_name(f"{path.name}.{stamp}.bak")
+        shutil.copy2(path, backup_path)
+        return backup_path
+
+    def edit_text_file(
+        self, file_path: str, find_text: str, replace_text: str, dry_run: bool = False
+    ) -> str:
+        target = Path(file_path).expanduser()
+        if not target.exists() or not target.is_file():
+            return f"Lỗi: Không tìm thấy file tại '{target}'."
+
+        try:
+            content = target.read_text(encoding="utf-8")
+        except PermissionError:
+            return f"Lỗi quyền truy cập: Không thể đọc '{target}'. Hãy thử chạy với quyền Administrator."
+        except UnicodeDecodeError:
+            return f"Lỗi định dạng: File '{target}' không phải file văn bản UTF-8."
+
+        count = content.count(find_text)
+        if count == 0:
+            return f"Không tìm thấy đoạn văn bản \"{find_text}\" trong file '{target.name}'."
+
+        if dry_run:
+            return (
+                f"[Chạy thử] Tìm thấy {count} vị trí chứa \"{find_text}\" trong '{target}'. "
+                f"Nếu chạy thật sẽ sao lưu .bak và đổi thành \"{replace_text}\"."
+            )
+
+        try:
+            backup = self._create_backup(target)
+            updated = content.replace(find_text, replace_text)
+            target.write_text(updated, encoding="utf-8")
+            return (
+                f"Đã cập nhật {count} vị trí trong '{target.name}'.\n"
+                f"Bản sao lưu an toàn: {backup}"
+            )
+        except PermissionError:
+            return f"Lỗi quyền ghi: Không thể sửa '{target}'. Hãy đóng phần mềm đang khóa file này."
+        except OSError as exc:
+            return f"Lỗi khi ghi file '{target}': {exc}"
+
+    def edit_json_config(
+        self, file_path: str, key_path: str, new_value: Any, dry_run: bool = False
+    ) -> str:
+        target = Path(file_path).expanduser()
+        if not target.exists():
+            return f"Lỗi: Không tìm thấy file JSON '{target}'."
+
+        try:
+            data = json.loads(target.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            return f"Lỗi cú pháp JSON trong '{target.name}': {exc}"
+        except OSError as exc:
+            return f"Lỗi đọc file '{target}': {exc}"
+
+        keys = [k.strip() for k in key_path.split(".") if k.strip()]
+        if not keys:
+            return "Lỗi: Đường dẫn khóa JSON không hợp lệ."
+
+        parsed_val = new_value
+        if isinstance(new_value, str):
+            low = new_value.strip().lower()
+            if low == "true":
+                parsed_val = True
+            elif low == "false":
+                parsed_val = False
+            else:
+                try:
+                    parsed_val = int(new_value) if "." not in new_value else float(new_value)
+                except ValueError:
+                    parsed_val = new_value
+
+        if dry_run:
+            return f"[Chạy thử] Sẽ sao lưu '{target.name}' và đặt khóa '{key_path}' = {parsed_val!r}."
+
+        cursor = data
+        for k in keys[:-1]:
+            if not isinstance(cursor, dict):
+                return f"Lỗi cấu trúc: Không thể đi sâu vào khóa '{k}' vì phần tử cha không phải đối tượng JSON."
+            cursor = cursor.setdefault(k, {})
+
+        old_val = cursor.get(keys[-1], "<chưa tồn tại>")
+        cursor[keys[-1]] = parsed_val
+
+        try:
+            backup = self._create_backup(target)
+            target.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+            return (
+                f"Đã sửa '{key_path}' trong '{target.name}' từ {old_val!r} -> {parsed_val!r}.\n"
+                f"Bản sao lưu: {backup}"
+            )
+        except OSError as exc:
+            return f"Lỗi khi lưu file JSON '{target}': {exc}"
+
+    def find_files(self, directory: str, keyword: str, limit: int = 20) -> str:
+        root = Path(directory).expanduser()
+        if not root.exists() or not root.is_dir():
+            return f"Lỗi: Thư mục '{root}' không tồn tại."
+
+        matches: List[str] = []
+        kw = keyword.lower()
+        try:
+            for item in root.rglob("*"):
+                if kw in item.name.lower():
+                    matches.append(str(item))
+                    if len(matches) >= limit:
+                        break
+        except PermissionError:
+            pass
+
+        if not matches:
+            return f"Không tìm thấy file nào khớp '{keyword}' trong '{root}'."
+        joined = "\n".join(f"- {p}" for p in matches)
+        return f"Tìm thấy {len(matches)} kết quả (tối đa {limit}):\n{joined}"
+
+    def create_folder(self, folder_path: str, dry_run: bool = False) -> str:
+        target = Path(folder_path).expanduser()
+        if dry_run:
+            return f"[Chạy thử] Sẽ tạo thư mục: {target}"
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            return f"Đã tạo thư mục: {target}"
+        except PermissionError:
+            return f"Lỗi quyền truy cập: Không thể tạo thư mục tại '{target}'."
+        except OSError as exc:
+            return f"Lỗi tạo thư mục '{target}': {exc}"
+
+    def rename_path(self, old_path: str, new_name: str, dry_run: bool = False) -> str:
+        src = Path(old_path).expanduser()
+        if not src.exists():
+            return f"Lỗi: Không tìm thấy '{src}'."
+        dst = src.with_name(new_name)
+        if dst.exists():
+            return f"Lỗi: Đích '{dst}' đã tồn tại, hủy đổi tên để tránh mất dữ liệu."
+        if dry_run:
+            return f"[Chạy thử] Sẽ đổi tên '{src.name}' -> '{dst.name}'."
+        try:
+            src.rename(dst)
+            return f"Đã đổi tên thành công: '{src.name}' -> '{dst.name}'."
+        except OSError as exc:
+            return f"Lỗi khi đổi tên: {exc}"
+
+    def organize_folder(self, directory: str, dry_run: bool = False) -> str:
+        root = Path(directory).expanduser()
+        if not root.exists() or not root.is_dir():
+            return f"Lỗi: Thư mục '{root}' không tồn tại."
+
+        files = [f for f in root.iterdir() if f.is_file() and not f.name.endswith(".bak")]
+        if not files:
+            return f"Thư mục '{root}' không có file rời nào để sắp xếp."
+
+        plan: List[Tuple[Path, Path]] = []
+        for f in files:
+            ext = f.suffix.lower()
+            category = "Others"
+            for cat_name, exts in FILE_CATEGORIES.items():
+                if ext in exts:
+                    category = cat_name
+                    break
+            dest_dir = root / category
+            dest_file = dest_dir / f.name
+            if dest_file.exists():
+                stamp = datetime.now().strftime("%H%M%S")
+                dest_file = dest_dir / f"{f.stem}_{stamp}{f.suffix}"
+            plan.append((f, dest_file))
+
+        if dry_run:
+            preview = "\n".join(f"- {s.name} -> {d.parent.name}/{d.name}" for s, d in plan[:15])
+            extra = f"\n... và {len(plan) - 15} file khác." if len(plan) > 15 else ""
+            return f"[Chạy thử] Sẽ phân loại {len(plan)} file trong '{root}':\n{preview}{extra}"
+
+        moved = 0
+        errors = 0
+        undo_log: List[Dict[str, str]] = []
+        for src, dst in plan:
+            try:
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(src), str(dst))
+                undo_log.append({"from": str(src), "to": str(dst)})
+                moved += 1
+            except OSError:
+                errors += 1
+
+        log_path = root / f"_organize_log_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+        try:
+            log_path.write_text(json.dumps(undo_log, indent=2, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            pass
+
+        return (
+            f"Đã sắp xếp xong {moved}/{len(plan)} file (lỗi: {errors}).\n"
+            f"Nhật ký đối chiếu vị trí cũ: {log_path.name}"
+        )
+
+    def run_macro(
+        self, macro_name: str, execute_fn: Callable[[str, bool], str], dry_run: bool = False
+    ) -> str:
+        macros: Dict[str, List[str]] = self.config.get("macros", {})
+        key = macro_name.strip().lower()
+        steps = macros.get(key)
+        if not steps:
+            available = ", ".join(macros.keys()) if macros else "(chưa có)"
+            return f"Không tìm thấy macro '{macro_name}'. Các macro hiện có: {available}."
+
+        outputs = [f"Bắt đầu chạy macro '{key}' ({len(steps)} bước):"]
+        for idx, cmd in enumerate(steps, start=1):
+            res = execute_fn(cmd, dry_run)
+            outputs.append(f"  [{idx}/{len(steps)}] {cmd} -> {res}")
+            if not dry_run:
+                time.sleep(0.5)
+        return "\n".join(outputs)
