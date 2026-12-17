@@ -1,4 +1,4 @@
-"""Hệ thống kiểm tra và cập nhật trực tiếp từ GitHub Releases ổn định (không treo cửa sổ find/cmd)."""
+"""Hệ thống cập nhật trực tiếp từ GitHub Releases — khởi chạy thẳng EDDIE_Setup.exe không qua script trung gian."""
 
 import json
 import os
@@ -9,11 +9,9 @@ import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from core.version import APP_VERSION
-
-CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 PYI_ENV_KEYS_TO_STRIP = (
     "_PYI_APPLICATION_HOME_DIR",
@@ -29,7 +27,7 @@ PYI_ENV_KEYS_TO_STRIP = (
 
 
 def make_clean_subprocess_env(base_env: Optional[Dict[str, str]] = None) -> Dict[str, str]:
-    """Tạo bản sao biến môi trường sạch (bỏ các biến tạm _PYI_* / _MEI* của PyInstaller)."""
+    """Tạo bản sao biến môi trường sạch (loại bỏ biến tạm _PYI_* / _MEI* của PyInstaller)."""
     env = dict(os.environ if base_env is None else base_env)
     for key in list(env.keys()):
         ku = key.upper()
@@ -59,137 +57,42 @@ def is_newer_version(remote_ver: str, local_ver: str = APP_VERSION) -> bool:
     return r_pad > l_pad
 
 
-def _ps_quote(value: str) -> str:
-    """Escape chuỗi an toàn cho chuỗi nháy đơn của PowerShell."""
-    return "'" + str(value).replace("'", "''") + "'"
-
-
-def build_windows_update_ps1(
-    dest_file: Path,
-    is_installer: bool,
-    current_exe: Optional[Path],
+def build_direct_installer_cmd(
+    installer_path: Path,
     log_file: Path,
-    helper_log: Path,
-) -> str:
-    """Tạo script PowerShell cập nhật không bao giờ treo (thay thế hoàn toàn cmd + `tasklist | find`):
-    1. Xóa sạch biến môi trường PyInstaller cũ.
-    2. Chờ tiến trình EDDIE hiện tại thoát bằng Get-Process (tối đa 4 giây), sau đó Stop-Process -Force nếu còn kẹt.
-    3. Chạy bộ cài đặt EDDIE_Setup.exe (hoặc chép đè .exe) và tự mở lại EDDIE qua explorer.exe.
-    """
-    proc_name = current_exe.stem if current_exe else "EDDIEAssistant"
-    cur_dir = str(current_exe.parent) if current_exe else ""
-    is_installed_dir = bool(
-        current_exe and any((current_exe.parent / u).exists() for u in ("unins000.exe", "unins001.exe"))
-    )
-
-    lines = [
-        "$ErrorActionPreference = 'SilentlyContinue'",
-        f"$helperLog = {_ps_quote(str(helper_log))}",
-        "function Write-Log([string]$msg) {",
-        "  $ts = (Get-Date).ToString('HH:mm:ss')",
-        "  Add-Content -Path $helperLog -Value \"[$ts] $msg\" -Encoding UTF8",
-        "}",
-        "Write-Log 'Bat dau trinh cap nhat EDDIE...'",
-        # Xóa sạch biến môi trường tạm của PyInstaller
-        "foreach ($k in @('_PYI_APPLICATION_HOME_DIR','_PYI_ARCHIVE_FILE','_PYI_PARENT_PROCESS_LEVEL','_PYI_SPLASH_IPC','_MEIPASS2','TCL_LIBRARY','TK_LIBRARY','PYTHONHOME','PYTHONPATH')) {",
-        "  [Environment]::SetEnvironmentVariable($k, $null, 'Process')",
-        "}",
-        # Chờ EDDIEAssistant.exe thoát hoàn toàn bằng API .NET (không bao giờ treo pipe!)
-        f"$procName = {_ps_quote(proc_name)}",
-        "for ($i = 0; $i -lt 8; $i++) {",
-        "  $procs = Get-Process -Name $procName -ErrorAction SilentlyContinue",
-        "  if (-not $procs) { break }",
-        "  Start-Sleep -Milliseconds 500",
-        "}",
-        "$still = Get-Process -Name $procName -ErrorAction SilentlyContinue",
-        "if ($still) {",
-        "  Write-Log 'Dong cuong buc tien trinh EDDIE cu...'",
-        "  $still | Stop-Process -Force -ErrorAction SilentlyContinue",
-        "  Start-Sleep -Milliseconds 800",
-        "}",
+    current_exe: Optional[Path] = None,
+) -> List[str]:
+    """Tạo lệnh khởi chạy trực tiếp bộ cài đặt Inno Setup (EDDIE_Setup.exe) không qua script trung gian."""
+    cmd = [
+        str(installer_path),
+        "/SILENT",
+        "/CLOSEAPPLICATIONS",
+        "/FORCECLOSEAPPLICATIONS",
+        "/NORESTART",
+        f"/LOG={log_file}",
     ]
+    if current_exe is not None:
+        cur_dir = current_exe.parent
+        is_installed_dir = any((cur_dir / u).exists() for u in ("unins000.exe", "unins001.exe"))
+        if is_installed_dir:
+            cmd.append(f"/DIR={cur_dir}")
+    return cmd
 
-    if is_installer:
-        args_list = [
-            "/SILENT",
-            "/CLOSEAPPLICATIONS",
-            "/FORCECLOSEAPPLICATIONS",
-            "/NORESTART",
-            f"/LOG={log_file}",
-        ]
-        if is_installed_dir and cur_dir:
-            args_list.append(f"/DIR={cur_dir}")
-        ps_args = ", ".join(_ps_quote(a) for a in args_list)
 
-        candidate_paths = []
-        if is_installed_dir and current_exe:
-            candidate_paths.append(str(current_exe))
-        candidate_paths.extend(
-            [
-                "$env:LOCALAPPDATA\\Programs\\EDDIE\\EDDIEAssistant.exe",
-                "$env:LOCALAPPDATA\\Programs\\EDDIEAssistant\\EDDIEAssistant.exe",
-                "$env:ProgramFiles\\EDDIE\\EDDIEAssistant.exe",
-                "$env:ProgramFiles\\EDDIEAssistant\\EDDIEAssistant.exe",
-            ]
-        )
-
-        lines.extend(
-            [
-                f"$setupExe = {_ps_quote(str(dest_file))}",
-                f"$setupArgs = @({ps_args})",
-                "Write-Log ('Chay bo cai dat: ' + $setupExe)",
-                "$p = Start-Process -FilePath $setupExe -ArgumentList $setupArgs -Wait -PassThru",
-                "Write-Log ('Bo cai dat ket thuc voi ma: ' + $p.ExitCode)",
-                "Start-Sleep -Milliseconds 700",
-                "$running = Get-Process -Name $procName -ErrorAction SilentlyContinue",
-                "if (-not $running) {",
-            ]
-        )
-        for cand in candidate_paths:
-            expr = _ps_quote(cand) if not cand.startswith("$env:") else f'"{cand}"'
-            lines.extend(
-                [
-                    f"  if (Test-Path {expr}) {{",
-                    f"    Write-Log ('Khoi dong lai EDDIE tu: ' + {expr})",
-                    f"    Start-Process 'explorer.exe' -ArgumentList {expr}",
-                    "    break",
-                    "  }",
-                ]
-            )
-        lines.append("}")
-    else:
-        target_exe = str(current_exe) if current_exe else ""
-        lines.extend(
-            [
-                f"$srcExe = {_ps_quote(str(dest_file))}",
-                f"$dstExe = {_ps_quote(target_exe)}",
-                "$copied = $false",
-                "for ($j = 0; $j -lt 8; $j++) {",
-                "  try {",
-                "    Copy-Item -Path $srcExe -Destination $dstExe -Force -ErrorAction Stop",
-                "    $copied = $true",
-                "    break",
-                "  } catch {",
-                "    Start-Sleep -Milliseconds 600",
-                "  }",
-                "}",
-                "Write-Log ('Ket qua chep de EXE: ' + $copied)",
-                "if (Test-Path $dstExe) {",
-                "  Start-Process 'explorer.exe' -ArgumentList $dstExe",
-                "}",
-            ]
-        )
-
-    lines.extend(
-        [
-            "Write-Log 'Hoan tat trinh cap nhat.'",
-            "Remove-Item -Path $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue",
-        ]
-    )
-    return "\r\n".join(lines) + "\r\n"
+def cleanup_legacy_temp_scripts(temp_dir: Path) -> None:
+    """Dọn bỏ các file script cập nhật cũ còn sót trong thư mục tạm."""
+    for old_name in ("apply_eddie_update.bat", "apply_update.bat", "apply_eddie_update.ps1"):
+        p = temp_dir / old_name
+        if p.exists():
+            try:
+                p.unlink()
+            except OSError:
+                pass
 
 
 class GitHubUpdater:
+    """Kiểm tra và cài đặt trực tiếp EDDIE_Setup.exe từ GitHub Releases."""
+
     def __init__(self, repo: str, current_version: str = APP_VERSION) -> None:
         self.repo = (repo or "").strip().strip("/")
         self.current_version = current_version
@@ -235,8 +138,6 @@ class GitHubUpdater:
 
         installer_url = ""
         installer_name = ""
-        exe_url = ""
-        exe_name = ""
 
         for asset in assets:
             name = str(asset.get("name", ""))
@@ -245,14 +146,7 @@ class GitHubUpdater:
             if low.endswith(".exe") and ("setup" in low or "installer" in low):
                 installer_url = dl
                 installer_name = name
-            elif low.endswith(".exe"):
-                exe_url = dl
-                exe_name = name
-
-        if installer_url:
-            chosen_url, chosen_name, is_installer = installer_url, installer_name, True
-        else:
-            chosen_url, chosen_name, is_installer = exe_url, exe_name, False
+                break
 
         return {
             "ok": True,
@@ -260,9 +154,9 @@ class GitHubUpdater:
             "current_version": self.current_version,
             "latest_version": tag_name,
             "release_notes": notes,
-            "download_url": chosen_url,
-            "asset_name": chosen_name,
-            "is_installer": is_installer,
+            "download_url": installer_url,
+            "asset_name": installer_name,
+            "is_installer": bool(installer_url),
             "html_url": str(data.get("html_url", "")),
         }
 
@@ -270,20 +164,21 @@ class GitHubUpdater:
         self,
         download_url: str,
         asset_name: str,
-        is_installer: bool,
+        is_installer: bool = True,
         on_progress: Optional[Callable[[str], None]] = None,
     ) -> Tuple[bool, str]:
-        if not download_url:
-            return False, "Bản phát hành trên GitHub chưa đính kèm file cài đặt .exe."
+        if not download_url or not is_installer:
+            return False, "Bản Release trên GitHub chưa đính kèm file cài đặt EDDIE_Setup.exe."
 
         temp_dir = Path(tempfile.gettempdir()) / "EDDIEAssistant_Update"
         temp_dir.mkdir(parents=True, exist_ok=True)
+        cleanup_legacy_temp_scripts(temp_dir)
+
         dest_file = temp_dir / (asset_name or "EDDIE_Setup.exe")
         log_file = temp_dir / "install_update.log"
-        helper_log = temp_dir / "updater_helper.log"
 
         if on_progress:
-            on_progress(f"Đang tải bản cập nhật {dest_file.name}...")
+            on_progress(f"Đang tải bộ cài đặt {dest_file.name} từ GitHub...")
 
         try:
             req = urllib.request.Request(
@@ -304,49 +199,19 @@ class GitHubUpdater:
                             pct = int(downloaded * 100 / total)
                             on_progress(f"Đang tải bản cập nhật: {pct}% ({downloaded // 1024} KB)...")
         except Exception as exc:
-            return False, f"Lỗi khi tải bản cập nhật: {exc}"
+            return False, f"Lỗi khi tải bản cập nhật từ GitHub: {exc}"
 
         if os.name != "nt":
-            return False, "Tự động cài đặt bản cập nhật chỉ chạy trên Windows."
-
-        if not is_installer and not getattr(sys, "frozen", False):
-            return False, (
-                f"Bạn đang chạy từ mã nguồn Python (không phải file .exe đã cài). "
-                f"File cập nhật đã được tải về tại: {dest_file}"
-            )
+            return False, "Tự động cài đặt bản cập nhật chỉ hỗ trợ trên Windows."
 
         try:
             current_exe = Path(sys.executable).resolve() if getattr(sys, "frozen", False) else None
-            ps1_path = temp_dir / "apply_eddie_update.ps1"
-            ps1_content = build_windows_update_ps1(
-                dest_file=dest_file,
-                is_installer=is_installer,
-                current_exe=current_exe,
-                log_file=log_file,
-                helper_log=helper_log,
-            )
-            ps1_path.write_text(ps1_content, encoding="utf-8-sig")
-
-            # Chỉ dùng CREATE_NO_WINDOW (KHÔNG ghép với DETACHED_PROCESS) + DEVNULL để không bao giờ mở cửa sổ đen treo!
+            cmd = build_direct_installer_cmd(dest_file, log_file, current_exe=current_exe)
             subprocess.Popen(
-                [
-                    "powershell.exe",
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-WindowStyle",
-                    "Hidden",
-                    "-ExecutionPolicy",
-                    "Bypass",
-                    "-File",
-                    str(ps1_path),
-                ],
+                cmd,
                 env=make_clean_subprocess_env(),
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                creationflags=CREATE_NO_WINDOW,
                 close_fds=True,
             )
-            return True, "Đã tải xong bản mới! EDDIE sẽ đóng, cài đè gọn gàng và tự động mở lại ngay sau vài giây..."
+            return True, "Đã tải xong EDDIE_Setup.exe! Đang đóng EDDIE để tự động cài đặt bản mới..."
         except Exception as exc:
-            return False, f"Không thể khởi chạy trình cập nhật: {exc}"
+            return False, f"Không thể khởi chạy bộ cài đặt {dest_file.name}: {exc}"

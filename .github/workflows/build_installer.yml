@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Version tag (e.g. v26.12.17.22.03) - leave empty for build only'
+        description: 'Version tag (e.g. v26.12.17.23.01) - leave empty for build only'
         required: false
         default: ''
 
@@ -35,29 +35,35 @@ jobs:
           New-Item -ItemType Directory -Force -Path assets/fonts
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/google/fonts/main/ofl/montserrat/Montserrat%5Bwght%5D.ttf" -OutFile "assets/fonts/Montserrat-Regular.ttf"
 
-      - name: Build Standalone EXE with Hexagonal E Icon
+      - name: Build EDDIE Standalone App (onedir)
         run: |
           pyinstaller --noconfirm --clean --onedir --windowed --name "EDDIEAssistant" --icon "assets/icons/eddie.ico" --collect-all webview --collect-all edge_tts --add-data "ui/web;ui/web" --add-data "assets;assets" --hidden-import=webview.platforms.winforms --hidden-import=clr --hidden-import=pystray --hidden-import=PIL._tkinter_finder --hidden-import=pyttsx3.drivers --hidden-import=pyttsx3.drivers.sapi5 main.py
 
-      - name: Build Windows Installer (Inno Setup)
+      - name: Build Windows Installer (EDDIE_Setup.exe)
         shell: pwsh
+        env:
+          INPUT_TAG: ${{ github.event.inputs.release_tag }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          $ver = if ("${{ github.event.inputs.release_tag }}" -ne "") { "${{ github.event.inputs.release_tag }}".TrimStart('v') } elseif ("${{ github.ref_name }}".StartsWith("v") -or "${{ github.ref_name }}" -match "^\d+\.\d+") { "${{ github.ref_name }}".TrimStart('v') } else { "26.12.17.22.03" }
+          $ver = "26.12.17.23.01"
+          if ($env:INPUT_TAG) {
+            $ver = $env:INPUT_TAG.TrimStart('v')
+          } elseif ($env:REF_NAME -match '^v?\d+\.\d+') {
+            $ver = $env:REF_NAME.TrimStart('v')
+          }
           iscc "/DAppVersion=$ver" installer.iss
 
-      - name: Upload Installer & EXE Artifacts
+      - name: Upload Installer Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: EDDIE-26.12.17.22.03-Installer
-          path: |
-            installer_out/EDDIE_Setup.exe
+          name: EDDIE-26.12.17.23.01-Installer
+          path: installer_out/EDDIE_Setup.exe
 
-      - name: Publish GitHub Release (if tag or release_tag provided)
+      - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.release_tag != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}
           name: EDDIE ${{ github.event.inputs.release_tag || github.ref_name }}
           generate_release_notes: true
-          files: |
-            installer_out/EDDIE_Setup.exe
+          files: installer_out/EDDIE_Setup.exe

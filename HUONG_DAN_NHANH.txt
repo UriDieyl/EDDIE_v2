@@ -1,14 +1,13 @@
-EDDIE v26.12.17.22.03 — CAN GIUA AI ORB KHONG CHE KHUAT & LOGO/MAU SAC RUC RO
-=============================================================================
+EDDIE v26.12.17.23.01 — CAI DAT & CAP NHAT HOAN TOAN QUA GITHUB (KHONG DUNG .BAT)
+================================================================================
 
-DIEM MOI TRONG BAN 26.12.17.22.03:
-1. Sua triet de loi bang ben phai che khuat AI Orb, loi chao va thanh nhap lenh:
-   - Khu vuc AI Orb va thanh nhap lenh tu dong can chinh giua khoang khong gian mo giua thanh ben trai
-     va cac bang hien thi ben phai (khong bao gio bi che chong lan nhau, ke ca khi keo rong bang).
-   - Khi tat het 4 bang ben phai, khu vuc AI Orb tu gian rong ve giua toan cua so.
+1. PHAT HANH BAN MOI TREN GITHUB:
+   - Day ma nguon moi len kho GitHub cua ban (xoa 2 file .bat cu neu con tren kho).
+   - Tao Release moi voi the (tag) vd: v26.12.17.23.01, hoac vao tab Actions ->
+     Build EDDIE Installer & Release -> Run workflow -> nhap v26.12.17.23.01 vao release_tag.
+   - GitHub Actions tu dong bien dich va dinh kem EDDIE_Setup.exe vao muc Releases.
 
-2. Dong bo Logo & AI Orb theo mau thiet ke ruc ro:
-   - Logo luc giac chu E khoi 3D cat mat tinh the (cyan - xanh dien - tim) dong bo tren thanh ben,
-     thanh tieu de, loi qua cau 3D AI Orb va bieu tuong Shortcut/EXE/System Tray.
-   - Tang do dam & do sang tuong phan: nen dark navy sau hon, qua cau 3D luoi dia cau day net,
-     dai anh sang xanh-tim ruc ro, be vong sang dong tam va nut dieu huong phat sang noi bat.
+2. CAP NHAT TRUC TIEP TRONG EDDIE:
+   - Mo EDDIE -> Cai dat -> nhap kho GitHub (dang user/repo) -> bam 'Kiem tra & Cap nhat ngay'.
+   - EDDIE tai truc tiep EDDIE_Setup.exe va chay thang bo cai dat goc (KHONG tao script trung gian,
+     KHONG mo cua so den cmd/find), tu dong dong ban cu, cai de va mo lai ban moi.

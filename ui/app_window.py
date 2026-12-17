@@ -1105,7 +1105,7 @@ class AssistantApp(ctk.CTk):
                 lbl_prog.configure(text=msg)
                 self._log_system(msg)
                 if ok:
-                    self.after(1200, self.quit_app)
+                    self.after(200, self.quit_app)
                 else:
                     btn_now.configure(state="normal", text="Thử lại")
 

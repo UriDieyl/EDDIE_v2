@@ -1,6 +1,6 @@
-; Script đóng gói bộ cài đặt Windows cho EDDIE (26.12.17.22.03) — Inno Setup 6
+; Script đóng gói bộ cài đặt Windows cho EDDIE (26.12.17.23.01) — Inno Setup 6
 #ifndef AppVersion
-  #define AppVersion "26.12.17.22.03"
+  #define AppVersion "26.12.17.23.01"
 #endif
 
 [Setup]
@@ -50,3 +50,14 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\EDDIEAssistant.exe"; Description: "Launch EDDIE now"; Flags: nowait postinstall
+
+[Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  Sleep(900);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM EDDIEAssistant.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(400);
+  Result := '';
+end;

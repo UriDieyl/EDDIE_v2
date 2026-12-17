@@ -4,7 +4,7 @@
  */
 
 const state = {
-  version: "26.12.17.22.03",
+  version: "26.12.17.23.01",
   lang: "vi",
   activePage: "dashboard",
   sidebarCollapsed: false,
@@ -1694,7 +1694,7 @@ async function hydrateFromPython() {
   if (!api()) return;
   try {
     const boot = await api().get_initial_state();
-    state.version = boot.version || "26.12.17.22.03";
+    state.version = boot.version || "26.12.17.23.01";
     state.voices = boot.voices || [];
     document.getElementById("titlebar-text").textContent = `EDDIE — v${state.version}`;
     applyConfigToShell(boot.config || {});

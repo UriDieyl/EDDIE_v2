@@ -808,7 +808,7 @@ class EddieWebBridge:
                 bool(info.get("is_installer", False)),
             )
             if ok:
-                threading.Timer(1.2, self._quit_app).start()
+                threading.Timer(0.2, self._quit_app).start()
             return {"ok": ok, "message": msg}
 
         return {
