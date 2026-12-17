@@ -1,8 +1,7 @@
-"""Bộ thực thi tác vụ Windows v6:
-- Ưu tiên mở Shortcut cài đặt trên máy trước web.
-- YouTube thông minh: Quét lịch sử xem & danh sách phát trên trình duyệt để phát đúng video bạn hay bật nhất,
-  tùy chọn mở trong cửa sổ ứng dụng độc lập (--app=) tách biệt với các tab Edge/Chrome.
-- Đầy đủ điều khiển hệ thống, UI Automation, quản lý & sửa file có backup .bak.
+"""Bộ thực thi tác vụ Windows v6.1:
+- Ưu tiên mở phần mềm/shortcut cài sẵn trên máy (kể cả khi mở video YouTube).
+- Tương tác trực tiếp trên cửa sổ phần mềm đang mở (không bật cửa sổ trùng lặp).
+- Quét lịch sử xem & danh sách phát YouTube, UI Automation, quản lý & sửa file có backup .bak.
 """
 
 import ctypes
@@ -29,6 +28,7 @@ except ImportError:
 from core.app_index import InstalledAppIndex
 from core.config_manager import ConfigManager
 from core.context_scanner import BrowserYouTubeScanner
+from core.window_controller import WindowController
 
 PROTECTED_PROCESSES = {
     "system",
@@ -65,10 +65,13 @@ class ActionExecutor:
         config: ConfigManager,
         app_index: Optional[InstalledAppIndex] = None,
         yt_scanner: Optional[BrowserYouTubeScanner] = None,
+        window_ctrl: Optional[WindowController] = None,
     ) -> None:
         self.config = config
         self.app_index = app_index or InstalledAppIndex()
         self.yt_scanner = yt_scanner or BrowserYouTubeScanner()
+        self.window_ctrl = window_ctrl or WindowController()
+        self.last_active_app: str = ""
         pyautogui.FAILSAFE = True
 
     @staticmethod
@@ -82,7 +85,6 @@ class ActionExecutor:
 
     @staticmethod
     def _find_chromium_exe() -> Optional[str]:
-        """Tìm Chrome hoặc Edge để mở URL dưới dạng cửa sổ ứng dụng riêng (--app=URL)."""
         candidates = [
             shutil.which("chrome"),
             shutil.which("msedge"),
@@ -97,7 +99,6 @@ class ActionExecutor:
         return None
 
     def _open_url_smart(self, url: str, prefer_app_window: bool = False) -> bool:
-        """Mở URL trong cửa sổ ứng dụng độc lập (--app=) nếu bật tùy chọn, ngược lại mở trình duyệt mặc định."""
         if prefer_app_window and os.name == "nt":
             exe = self._find_chromium_exe()
             if exe:
@@ -138,29 +139,45 @@ class ActionExecutor:
                 continue
         return None
 
-    def try_open_known_target(self, app_name: str) -> Optional[str]:
+    # ------------------------------------------------------------------
+    # 1. Mở / Chuyển cửa sổ phần mềm (Ưu tiên dùng lại cửa sổ đang mở + Shortcut cài sẵn)
+    # ------------------------------------------------------------------
+    def try_open_known_target(self, app_name: str, force_new: bool = False) -> Optional[str]:
         raw = app_name.strip().strip(".,!?\"'")
         key = raw.lower()
         if not key:
             return None
 
+        # 0. Nếu phần mềm này ĐÃ ĐANG MỞ và bật tùy chọn tái sử dụng cửa sổ -> đưa cửa sổ đó lên luôn!
+        if not force_new and self.config.get("reuse_open_app_windows", True):
+            existing = self.window_ctrl.find_window(raw)
+            if existing is not None:
+                self.window_ctrl.focus_window(int(existing["hwnd"]))
+                self.last_active_app = key
+                return f'Phần mềm "{existing["title"]}" đang mở sẵn — đã chuyển sang cửa sổ đó.'
+
+        # 1. Đường dẫn file/thư mục trực tiếp
         direct_path = Path(raw).expanduser()
         if direct_path.exists():
             try:
                 os.startfile(str(direct_path))
+                self.last_active_app = key
                 return f"Đã mở: {direct_path}"
             except OSError as exc:
                 return f"Lỗi khi mở '{direct_path}': {exc}"
 
+        # 2. Cấu hình ứng dụng người dùng khai báo trong config['apps']
         apps_map: Dict[str, str] = self.config.get("apps", {})
         mapped = apps_map.get(key)
         if mapped:
             if mapped.startswith(("http://", "https://")):
+                self.last_active_app = key
                 return self.open_web(mapped)
             mapped_path = Path(mapped)
             if mapped_path.exists():
                 try:
                     os.startfile(str(mapped_path))
+                    self.last_active_app = key
                     return f"Đã mở ứng dụng: {raw}."
                 except OSError as exc:
                     return f"Lỗi khi mở '{raw}': {exc}"
@@ -168,50 +185,59 @@ class ActionExecutor:
             if which_mapped:
                 try:
                     subprocess.Popen([which_mapped])
+                    self.last_active_app = key
                     return f"Đã mở ứng dụng: {raw}."
                 except OSError as exc:
                     return f"Lỗi khi mở '{raw}': {exc}"
 
-        # Ưu tiên Shortcut cài sẵn trên máy trước khi mở web
-        shortcut_entry = self.app_index.find_best_match(raw, fuzzy_cutoff=0.78)
-        if shortcut_entry is not None:
-            try:
-                return self._launch_index_entry(shortcut_entry)
-            except OSError as exc:
-                return f"Lỗi khi mở shortcut '{shortcut_entry[0]}': {exc}"
+        prefer_installed = bool(self.config.get("prefer_installed_apps", True))
 
-        which_exe = shutil.which(raw) or shutil.which(f"{raw}.exe")
-        if which_exe:
-            try:
-                subprocess.Popen([which_exe])
-                return f"Đã mở ứng dụng: {raw}."
-            except OSError as exc:
-                return f"Lỗi khi mở '{raw}': {exc}"
+        # 3. ƯU TIÊN SHORTCUT / APP CÀI SẴN TRÊN MÁY (áp dụng cho MỌI ứng dụng)
+        if prefer_installed:
+            shortcut_entry = self.app_index.find_best_match(raw, fuzzy_cutoff=0.78)
+            if shortcut_entry is not None:
+                try:
+                    self.last_active_app = key
+                    return self._launch_index_entry(shortcut_entry)
+                except OSError as exc:
+                    return f"Lỗi khi mở shortcut '{shortcut_entry[0]}': {exc}"
 
-        local_exe = self._find_local_program_exe(raw)
-        if local_exe is not None:
-            try:
-                os.startfile(str(local_exe))
-                return f"Đã mở ứng dụng: {local_exe.stem}."
-            except OSError as exc:
-                return f"Lỗi khi mở '{local_exe.stem}': {exc}"
+            which_exe = shutil.which(raw) or shutil.which(f"{raw}.exe")
+            if which_exe:
+                try:
+                    subprocess.Popen([which_exe])
+                    self.last_active_app = key
+                    return f"Đã mở ứng dụng: {raw}."
+                except OSError as exc:
+                    return f"Lỗi khi mở '{raw}': {exc}"
+
+            local_exe = self._find_local_program_exe(raw)
+            if local_exe is not None:
+                try:
+                    os.startfile(str(local_exe))
+                    self.last_active_app = key
+                    return f"Đã mở ứng dụng: {local_exe.stem}."
+                except OSError as exc:
+                    return f"Lỗi khi mở '{local_exe.stem}': {exc}"
 
         websites_map: Dict[str, str] = self.config.get("websites", {})
         if key in websites_map:
+            self.last_active_app = key
             return self.open_web(websites_map[key])
 
         if key.startswith(("http://", "https://")) or (
             " " not in key and any(key.endswith(tld) or f"{tld}/" in key for tld in WEB_TLDS)
         ):
+            self.last_active_app = key
             return self.open_web(raw)
 
         return None
 
-    def open_app(self, app_name: str) -> str:
+    def open_app(self, app_name: str, force_new: bool = False) -> str:
         raw = app_name.strip().strip(".,!?\"'")
         if not raw:
             return "Lỗi: Bạn chưa nhập tên ứng dụng hoặc trang web cần mở."
-        res = self.try_open_known_target(raw)
+        res = self.try_open_known_target(raw, force_new=force_new)
         if res is not None:
             return res
         return (
@@ -220,44 +246,170 @@ class ActionExecutor:
         )
 
     # ------------------------------------------------------------------
-    # YouTube thông minh: Quét lịch sử xem & playlist để mở đúng video hay bật nhất
+    # 2. YouTube thông minh v6.1:
+    #    (A) Tương tác ngay trên cửa sổ YouTube ĐANG MỞ (không mở thêm cửa sổ)
+    #    (B) Nếu chưa mở -> ưu tiên mở bằng phần mềm/shortcut YouTube cài trên máy rồi tìm & phát bên trong!
+    #    (C) Nếu máy chưa cài app YouTube -> dự phòng mở bằng cửa sổ ứng dụng riêng (--app=) hoặc trình duyệt.
     # ------------------------------------------------------------------
-    def open_youtube_search(self, query: str) -> str:
+    def open_youtube_search(self, query: str, auto_play: bool = True) -> str:
         clean = query.strip().strip(".,!?\"'")
-        prefer_app = bool(self.config.get("youtube_open_in_app_window", True))
+        prefer_installed = bool(self.config.get("prefer_installed_apps", self.config.get("youtube_prefer_installed_app", True)))
+        reuse_open = bool(self.config.get("reuse_open_app_windows", True))
+        prefer_app_win = bool(self.config.get("youtube_open_in_app_window", True))
 
+        # Trường hợp chỉ mở YouTube không kèm tên video
         if not clean or clean.lower() in {"video", "clip", "1 video", "một video"}:
-            yt_shortcut = self.app_index.find_best_match("youtube", fuzzy_cutoff=0.9)
-            if yt_shortcut is not None:
-                try:
-                    return self._launch_index_entry(yt_shortcut)
-                except OSError:
-                    pass
-            self._open_url_smart("https://www.youtube.com", prefer_app_window=prefer_app)
-            return "Đã mở YouTube."
+            return self.open_app("youtube")
 
-        # Bước 1: Quét lịch sử xem & danh sách phát cục bộ trên máy để tìm video bạn hay bật nhất
+        # Bước 1: Quét lịch sử xem & danh sách phát cục bộ để biết tên & link video hay bật nhất
+        matched_title = clean
+        matched_url: Optional[str] = None
+        history_note = ""
         if self.config.get("allow_browser_history_scan", True):
             best = self.yt_scanner.find_best_watched_video(clean)
             if best is not None:
-                url = best["url"]
-                title = best["title"]
+                matched_title = best["title"]
+                matched_url = best["url"]
                 visits = best.get("visit_count", 1)
-                self._open_url_smart(url, prefer_app_window=prefer_app)
-                source_tag = "danh sách đã lưu & lịch sử" if best.get("bookmarked") else f"lịch sử xem ({visits} lần)"
-                return f'Đã tìm thấy trong {source_tag} và mở ngay video: "{title}".'
+                history_note = (
+                    f" (khớp lịch sử hay xem: {visits} lần)"
+                    if not best.get("bookmarked")
+                    else " (khớp danh sách đã lưu)"
+                )
 
-        # Bước 2: Nếu chưa có trong lịch sử máy -> tự tìm video khớp nhất trên YouTube để phát thẳng
+        # Bước 2: Nếu cửa sổ YouTube ĐANG MỞ sẵn -> thao tác TRỰC TIẾP trên cửa sổ đó (KHÔNG mở cửa sổ mới!)
+        if reuse_open:
+            open_yt = self.window_ctrl.find_window("youtube")
+            if open_yt is not None:
+                self.last_active_app = "youtube"
+                # Nếu là tab trình duyệt mà chưa có link lịch sử, thử lấy nhanh link video đầu tiên online
+                if not matched_url and self.window_ctrl.is_browser_window_title(str(open_yt.get("title", ""))):
+                    top_online = self.yt_scanner.resolve_top_youtube_online(clean)
+                    if top_online:
+                        matched_url, matched_title = top_online
+                msg = self.window_ctrl.interact_youtube_window(
+                    open_yt,
+                    search_text=matched_title,
+                    exact_url=matched_url,
+                    auto_play_first=auto_play,
+                )
+                return f"{msg}{history_note}"
+
+        # Bước 3: YouTube chưa mở -> Ưu tiên mở bằng PHẦN MỀM / SHORTCUT YouTube đã cài trên máy!
+        if prefer_installed:
+            yt_shortcut = self.app_index.find_best_match("youtube", fuzzy_cutoff=0.9)
+            if yt_shortcut is not None:
+                try:
+                    self._launch_index_entry(yt_shortcut)
+                    self.last_active_app = "youtube"
+                    yt_win = self.window_ctrl.wait_for_window("youtube", timeout_sec=6.0)
+                    if yt_win is not None:
+                        time.sleep(1.2)  # Đợi giao diện app YouTube tải thanh tìm kiếm
+                        msg = self.window_ctrl.interact_youtube_window(
+                            yt_win,
+                            search_text=matched_title,
+                            exact_url=matched_url,
+                            auto_play_first=auto_play,
+                        )
+                        return f"Đã mở phần mềm {yt_shortcut[0]} trên máy. {msg}{history_note}"
+                except OSError:
+                    pass
+
+        # Bước 4: Dự phòng nếu máy chưa cài phần mềm YouTube -> mở link video trực tiếp
+        if matched_url:
+            self.last_active_app = "youtube"
+            self._open_url_smart(matched_url, prefer_app_window=prefer_app_win)
+            return f'Đã mở ngay video từ lịch sử xem: "{matched_title}"{history_note}.'
+
         top_online = self.yt_scanner.resolve_top_youtube_online(clean)
         if top_online is not None:
             vid_url, vid_title = top_online
-            self._open_url_smart(vid_url, prefer_app_window=prefer_app)
-            return f'Chưa thấy trong lịch sử xem, đã tự mở video khớp nhất trên YouTube: "{vid_title}".'
+            self.last_active_app = "youtube"
+            self._open_url_smart(vid_url, prefer_app_window=prefer_app_win)
+            return f'Chưa thấy phần mềm YouTube cài sẵn, đã mở video: "{vid_title}".'
 
-        # Bước 3: Fallback mở trang kết quả tìm kiếm YouTube
         url = f"https://www.youtube.com/results?search_query={quote_plus(clean)}"
-        self._open_url_smart(url, prefer_app_window=prefer_app)
+        self.last_active_app = "youtube"
+        self._open_url_smart(url, prefer_app_window=prefer_app_win)
         return f'Đã mở YouTube và tìm kiếm: "{clean}".'
+
+    # ------------------------------------------------------------------
+    # 3. Tương tác với các phần mềm đang mở trên máy tính
+    # ------------------------------------------------------------------
+    def list_open_windows(self) -> str:
+        wins = self.window_ctrl.list_open_windows()
+        if not wins:
+            return "Hiện không thấy cửa sổ phần mềm nào khác đang mở."
+        lines = ["Các phần mềm đang mở trên máy:"]
+        for idx, w in enumerate(wins[:15], start=1):
+            proc = w.get("process") or ""
+            proc_tag = f" ({proc})" if proc else ""
+            lines.append(f"  {idx}. {w['title']}{proc_tag}")
+        return "\n".join(lines)
+
+    def focus_app(self, app_name: str) -> str:
+        raw = app_name.strip().strip(".,!?\"'")
+        if not raw:
+            return "Lỗi: Bạn chưa nêu tên phần mềm cần chuyển sang."
+        win = self.window_ctrl.find_window(raw)
+        if win is None:
+            return f"Hiện không thấy cửa sổ '{raw}' đang mở. Bạn có muốn nói 'mở {raw}' để khởi chạy không?"
+        self.window_ctrl.focus_window(int(win["hwnd"]))
+        self.last_active_app = raw.lower()
+        return f'Đã chuyển sang cửa sổ đang mở: "{win["title"]}".'
+
+    def _ensure_app_window(self, target: str) -> Optional[Dict[str, object]]:
+        win = self.window_ctrl.find_window(target)
+        if win is not None:
+            return win
+        if self.config.get("prefer_installed_apps", True):
+            opened = self.try_open_known_target(target)
+            if opened is not None:
+                return self.window_ctrl.wait_for_window(target, timeout_sec=5.5)
+        return None
+
+    def search_in_app(self, app_name: str, query: str) -> str:
+        target = app_name.strip() or self.last_active_app
+        if not target:
+            return "Lỗi: Chưa xác định được phần mềm cần tìm kiếm."
+        if "youtube" in target.lower():
+            return self.open_youtube_search(query, auto_play=False)
+
+        win = self._ensure_app_window(target)
+        if win is None:
+            return f"Không tìm thấy cửa sổ hoặc phần mềm cài sẵn '{target}' trên máy."
+        self.last_active_app = target.lower()
+        return self.window_ctrl.search_inside_window(win, target, query)
+
+    def type_in_app(self, app_name: str, text: str) -> str:
+        target = app_name.strip() or self.last_active_app
+        if not target:
+            return self.ui_type(text)
+        win = self._ensure_app_window(target)
+        if win is None:
+            return f"Không tìm thấy cửa sổ hoặc phần mềm cài sẵn '{target}' trên máy."
+        self.last_active_app = target.lower()
+        return self.window_ctrl.type_inside_window(win, text)
+
+    def hotkey_in_app(self, app_name: str, keys: List[str]) -> str:
+        target = app_name.strip() or self.last_active_app
+        if not target:
+            return self.ui_hotkey(keys)
+        win = self.window_ctrl.find_window(target)
+        if win is None:
+            return f"Phần mềm '{target}' hiện chưa mở trên máy."
+        self.last_active_app = target.lower()
+        return self.window_ctrl.hotkey_inside_window(win, keys)
+
+    def control_media(self, action: str, app_name: str = "") -> str:
+        target_win = None
+        if app_name.strip():
+            target_win = self.window_ctrl.find_window(app_name.strip())
+        elif self.last_active_app:
+            target_win = self.window_ctrl.find_window(self.last_active_app)
+        if target_win is None:
+            target_win = self.window_ctrl.find_window("youtube") or self.window_ctrl.find_window("spotify")
+        return self.window_ctrl.control_media_in_window(action, target_win=target_win)
 
     def list_top_youtube_history(self, limit: int = 8) -> str:
         if not self.config.get("allow_browser_history_scan", True):
@@ -317,7 +469,43 @@ class ActionExecutor:
             msg += f" ({denied} tiến trình yêu cầu quyền Administrator)."
         return msg
 
-    def open_web(self, query_or_url: str) -> str:
+    @staticmethod
+    def _find_specific_browser_exe(browser_key: str) -> Optional[str]:
+        b = (browser_key or "").strip().lower()
+        local_app = os.environ.get("LOCALAPPDATA", "")
+        candidates_map: Dict[str, List[Optional[str]]] = {
+            "edge": [
+                shutil.which("msedge"),
+                r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+            ],
+            "chrome": [
+                shutil.which("chrome"),
+                r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+                str(Path(local_app) / "Google" / "Chrome" / "Application" / "chrome.exe") if local_app else None,
+            ],
+            "firefox": [
+                shutil.which("firefox"),
+                r"C:\Program Files\Mozilla Firefox\firefox.exe",
+                r"C:\Program Files (x86)\Mozilla Firefox\firefox.exe",
+            ],
+            "brave": [
+                shutil.which("brave"),
+                r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+                str(Path(local_app) / "BraveSoftware" / "Brave-Browser" / "Application" / "brave.exe") if local_app else None,
+            ],
+            "coccoc": [
+                str(Path(local_app) / "CocCoc" / "Browser" / "Application" / "browser.exe") if local_app else None,
+                r"C:\Program Files\CocCoc\Browser\Application\browser.exe",
+            ],
+        }
+        for cand in candidates_map.get(b, []):
+            if cand and Path(cand).exists():
+                return cand
+        return None
+
+    def open_web(self, query_or_url: str, browser: str = "default") -> str:
         text = query_or_url.strip()
         if not text:
             return "Lỗi: Chưa có địa chỉ web hoặc từ khóa tìm kiếm."
@@ -325,16 +513,36 @@ class ActionExecutor:
         websites_map: Dict[str, str] = self.config.get("websites", {})
         if text.lower() in websites_map:
             url = websites_map[text.lower()]
+            action_desc = f"mở {text}"
         elif text.startswith(("http://", "https://")):
             url = text
+            action_desc = f"mở {url}"
         elif "." in text and " " not in text:
             url = f"https://{text}"
+            action_desc = f"mở {url}"
         else:
             url = f"https://www.google.com/search?q={quote_plus(text)}"
+            action_desc = f'tìm kiếm "{text}"'
 
+        b_key = (browser or "default").strip().lower()
+        browser_names = {
+            "edge": "Microsoft Edge",
+            "chrome": "Google Chrome",
+            "firefox": "Mozilla Firefox",
+            "brave": "Brave",
+            "coccoc": "Cốc Cốc",
+        }
         try:
+            if b_key in browser_names:
+                exe = self._find_specific_browser_exe(b_key)
+                if exe:
+                    subprocess.Popen([exe, url])
+                    return f"Đã {action_desc} bằng {browser_names[b_key]}."
+                if os.name == "nt" and b_key == "edge":
+                    subprocess.Popen(f'start "" "microsoft-edge:{url}"', shell=True)
+                    return f"Đã {action_desc} bằng Microsoft Edge."
             webbrowser.open(url)
-            return f"Đã mở trình duyệt tới: {url}"
+            return f"Đã {action_desc} trên trình duyệt: {url}"
         except Exception as exc:
             return f"Lỗi khi mở trình duyệt: {exc}"
 
@@ -406,19 +614,7 @@ class ActionExecutor:
     def ui_type(self, text: str, delay_sec: float = 0.6) -> str:
         try:
             time.sleep(delay_sec)
-            old_clip = ""
-            try:
-                old_clip = pyperclip.paste()
-            except Exception:
-                pass
-            pyperclip.copy(text)
-            pyautogui.hotkey("ctrl", "v")
-            time.sleep(0.1)
-            if old_clip:
-                try:
-                    pyperclip.copy(old_clip)
-                except Exception:
-                    pass
+            self.window_ctrl.paste_utf8_text(text, press_enter=False)
             return f'Đã nhập văn bản: "{text}"'
         except Exception as exc:
             return f"Lỗi khi nhập văn bản tự động: {exc}"

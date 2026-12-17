@@ -1,15 +1,16 @@
-"""Xử lý giọng nói siêu tốc v6:
-1. TTS Cache trên đĩa + Vòng lặp asyncio duy nhất + Nạp trước (pre-warm) mẫu phản hồi:
-   - Nghe thử giọng đọc & các câu phản hồi lặp lại phát gần như TỨC THÌ (< 50ms).
-   - Phản hồi xác nhận ngay lập tức (tiếng chime + giọng 'Đã nhận' đã cache sẵn) ngay khi ghi nhận yêu cầu.
-2. Nhận diện song ngữ song song (vi-VN + en-US) + khớp mờ danh sách phần mềm cài đặt.
-3. Gọi rảnh tay chạy ngầm ('EDDIE, mở YouTube') dùng VAD + thu âm chủ động dừng/hủy tức thì.
+"""Xử lý giọng nói siêu nhạy & siêu tốc (v26.12.17.15.01):
+1. Tự động khuếch đại tín hiệu giọng nói từ xa (Software AGC / Normalization) giúp gọi 'EDDIE' nhạy
+   ngay cả khi ngồi cách xa micro, không cần ghé sát miệng.
+2. Ngưỡng VAD thích nghi theo độ ồn nền với 3 mức độ nhạy (high / normal / low) + bộ đệm tiền âm 0.65s.
+3. Khớp từ khóa gọi mờ (Fuzzy Wake Word) nhận diện tốt cả tiếng Anh lẫn giọng Anh-Việt.
+4. TTS Cache trên đĩa + Phản hồi tức thì ('Đã nhận.') ngay khi ghi nhận yêu cầu.
 """
 
 import array
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import ctypes
+import difflib
 import hashlib
 import math
 import os
@@ -52,8 +53,14 @@ AVAILABLE_TTS_VOICES: List[Tuple[str, str]] = [
     ("sapi5:default", "Windows Offline Siêu Nhanh (SAPI5 trên máy)"),
 ]
 
+SENSITIVITY_PRESETS = {
+    "high": {"mult": 1.32, "min_floor": 65.0, "max_floor": 420.0},
+    "normal": {"mult": 1.48, "min_floor": 110.0, "max_floor": 600.0},
+    "low": {"mult": 1.75, "min_floor": 180.0, "max_floor": 850.0},
+}
 
-def play_beep(freq: int = 880, duration_ms: int = 90) -> None:
+
+def play_beep(freq: int = 880, duration_ms: int = 85) -> None:
     if winsound is not None:
         try:
             winsound.Beep(freq, duration_ms)
@@ -62,7 +69,6 @@ def play_beep(freq: int = 880, duration_ms: int = 90) -> None:
 
 
 def play_ack_chime() -> None:
-    """Phát âm thanh xác nhận ngắn 2 nốt tăng dần cực nhanh (~90ms) ngay khi nhận lệnh."""
     if winsound is not None:
         try:
             winsound.Beep(740, 45)
@@ -83,6 +89,218 @@ def compute_rms_16bit(pcm_bytes: bytes) -> float:
     return math.sqrt(total / len(samples))
 
 
+def highpass_filter_16bit(pcm_bytes: bytes, alpha: float = 0.96) -> bytes:
+    """Bộ lọc thông cao bậc 1 loại bỏ DC offset, tiếng ù quạt/điện nền trước khi khuếch đại AGC."""
+    if not pcm_bytes or len(pcm_bytes) < 4:
+        return pcm_bytes
+    even_len = len(pcm_bytes) - (len(pcm_bytes) % 2)
+    samples = array.array("h")
+    samples.frombytes(pcm_bytes[:even_len])
+    if len(samples) < 2:
+        return pcm_bytes
+
+    out = array.array("h", [0] * len(samples))
+    prev_x = float(samples[0])
+    prev_y = 0.0
+    for i in range(1, len(samples)):
+        x = float(samples[i])
+        y = alpha * (prev_y + x - prev_x)
+        prev_x = x
+        prev_y = y
+        if y > 32767.0:
+            out[i] = 32767
+        elif y < -32767.0:
+            out[i] = -32767
+        else:
+            out[i] = int(y)
+    return out.tobytes()
+
+
+def pad_silence_16bit(pcm_bytes: bytes, sample_rate: int = 16000, pad_sec: float = 0.25) -> bytes:
+    """Thêm khoảng lặng sạch ở đầu & cuối đoạn thu âm để Google STT không cắt mất âm đầu/cuối."""
+    if not pcm_bytes:
+        return pcm_bytes
+    pad_samples = max(0, int(sample_rate * pad_sec))
+    silence = b"\x00\x00" * pad_samples
+    return silence + pcm_bytes + silence
+
+
+COMMON_ENGLISH_TECH_TERMS = (
+    "AutoCAD",
+    "Revit",
+    "Edge",
+    "Chrome",
+    "Firefox",
+    "Brave",
+    "Notion",
+    "YouTube",
+    "Facebook",
+    "Discord",
+    "Spotify",
+    "Excel",
+    "Word",
+    "PowerPoint",
+    "Photoshop",
+    "GitHub",
+    "Python",
+    "VS Code",
+    "Teamfight Tactics",
+    "PDF",
+    "Google",
+    "Gmail",
+    "ChatGPT",
+    "Gemini",
+    "Ollama",
+    "Windows",
+)
+
+
+def parse_google_alternatives(raw_result: object) -> List[Tuple[str, float]]:
+    """Trích xuất danh sách (transcript, confidence) từ phản hồi show_all=True của Google STT."""
+    if isinstance(raw_result, str):
+        t = raw_result.strip()
+        return [(t, 0.75)] if t else []
+    if not isinstance(raw_result, dict):
+        return []
+    alts = raw_result.get("alternative") or []
+    out: List[Tuple[str, float]] = []
+    for idx, item in enumerate(alts):
+        if not isinstance(item, dict):
+            continue
+        txt = str(item.get("transcript", "")).strip()
+        if not txt:
+            continue
+        conf = float(item.get("confidence", max(0.45, 0.82 - idx * 0.08)))
+        out.append((txt, conf))
+    return out
+
+
+def repair_mixed_viet_eng_transcript(
+    vi_text: str,
+    en_alts: List[Tuple[str, float]],
+    app_index: Optional[InstalledAppIndex] = None,
+) -> str:
+    """Cải thiện nhận diện câu pha trộn Việt–Anh (vd: 'tìm kiếm phần mềm AutoCAD bằng Edge'):
+    nếu nhánh en-US nhận ra tên phần mềm/thuật ngữ tiếng Anh chuẩn có âm gần với một cụm bị nghe nhầm trong vi-VN,
+    tự động phục hồi chính tả tiếng Anh chuẩn.
+    """
+    vi = (vi_text or "").strip()
+    if not vi or not en_alts:
+        return vi
+
+    # Thu thập danh sách thuật ngữ tiếng Anh chuẩn xuất hiện trong các phương án en-US
+    vocab = list(COMMON_ENGLISH_TECH_TERMS)
+    if app_index is not None:
+        vocab.extend(app_index.get_all_names())
+
+    en_joined = " | ".join(t for t, _ in en_alts[:3]).lower()
+    detected_en_terms: List[str] = []
+    seen_low = set()
+    for term in vocab:
+        tl = term.strip().lower()
+        if len(tl) < 3 or tl in seen_low:
+            continue
+        if re.search(rf"(?:^|\W){re.escape(tl)}(?:$|\W)", en_joined):
+            seen_low.add(tl)
+            detected_en_terms.append(term.strip())
+
+    if not detected_en_terms:
+        return vi
+
+    # Nếu câu tiếng Việt có dạng "... bằng <từ nghe nhầm>" mà en-US bắt được "Edge"/"Chrome"/"Firefox"
+    for b_term in ("Edge", "Chrome", "Firefox", "Brave"):
+        if b_term in detected_en_terms and b_term.lower() not in vi.lower():
+            m_b = re.search(r"(\b(?:bằng|trên|qua|dùng)\s+)([^\s,.;!?]+)$", vi, flags=re.I)
+            if m_b and m_b.group(2).lower() not in {"google", "youtube", "web", "máy"}:
+                vi = vi[: m_b.start(2)] + b_term
+
+    # Nếu câu mở app ngắn ("mở <từ nghe nhầm>") mà en-US bắt được tên app cài sẵn trong máy
+    m_open = re.match(r"^(mở|vào|khởi động|chạy|bật|đóng|tắt)\s+(.+)$", vi, flags=re.I)
+    if m_open and app_index is not None:
+        vi_target = m_open.group(2).strip()
+        if app_index.find_best_match(vi_target, fuzzy_cutoff=0.80) is None:
+            for term in detected_en_terms:
+                if app_index.find_best_match(term, fuzzy_cutoff=0.80) is not None:
+                    return f"{m_open.group(1)} {term}"
+
+    return vi
+
+
+def select_best_bilingual_hypothesis(
+    vi_alts: List[Tuple[str, float]],
+    en_alts: List[Tuple[str, float]],
+    app_index: Optional[InstalledAppIndex] = None,
+    wake_words: Optional[List[str]] = None,
+) -> str:
+    """Chấm điểm đa giả thuyết giữa các phương án vi-VN và en-US dựa trên:
+    độ tin cậy âm học (confidence), từ khóa gọi EDDIE, dấu thanh tiếng Việt, và tên phần mềm tiếng Anh.
+    """
+    if not vi_alts and not en_alts:
+        return ""
+    if not vi_alts:
+        return en_alts[0][0]
+    if not en_alts:
+        return vi_alts[0][0]
+
+    # Chọn phương án tốt nhất trong nhóm vi-VN (ưu tiên phương án khớp wake_word nếu có)
+    best_vi, vi_conf = vi_alts[0]
+    if wake_words:
+        for txt, c in vi_alts[:3]:
+            if extract_wake_command(txt, wake_words) is not None and c >= vi_conf - 0.12:
+                best_vi, vi_conf = txt, c
+                break
+
+    best_en, en_conf = en_alts[0]
+    if wake_words:
+        for txt, c in en_alts[:3]:
+            if extract_wake_command(txt, wake_words) is not None and c >= en_conf - 0.12:
+                best_en, en_conf = txt, c
+                break
+
+    # Nếu bản vi-VN KHÔNG có dấu tiếng Việt -> gần như chắc chắn người dùng đang nói tiếng Anh
+    if not has_vietnamese_diacritics(best_vi):
+        if en_conf >= vi_conf - 0.08:
+            return best_en
+
+    # Nếu bản en-US có độ tin cậy rất cao và bắt đầu bằng câu lệnh/câu hỏi tiếng Anh chuẩn
+    if (
+        en_conf >= 0.85
+        and en_conf > vi_conf + 0.10
+        and re.match(r"^(?:eddie|hey eddie|open|play|search|what|how|find|close|volume|lock|compare|explain)\b", best_en, flags=re.I)
+    ):
+        return best_en
+
+    merged = resolve_bilingual_transcript(best_vi, best_en, app_index=app_index, wake_words=wake_words)
+    if has_vietnamese_diacritics(merged):
+        merged = repair_mixed_viet_eng_transcript(merged, en_alts, app_index=app_index)
+    return merged
+
+
+def normalize_pcm_16bit(pcm_bytes: bytes, target_peak: int = 18000, max_gain: float = 6.0) -> bytes:
+    """Tự động khuếch đại (AGC) đoạn ghi âm nhỏ khi người dùng nói từ xa micro mà không gây vỡ tiếng."""
+    if not pcm_bytes or len(pcm_bytes) < 4:
+        return pcm_bytes
+    even_len = len(pcm_bytes) - (len(pcm_bytes) % 2)
+    samples = array.array("h")
+    samples.frombytes(pcm_bytes[:even_len])
+    if not samples:
+        return pcm_bytes
+
+    peak = max(abs(min(samples)), abs(max(samples)))
+    if peak < 80 or peak >= target_peak:
+        return pcm_bytes
+
+    gain = min(max_gain, float(target_peak) / float(peak))
+    if gain <= 1.12:
+        return pcm_bytes
+
+    boosted = array.array(
+        "h",
+        (max(-32767, min(32767, int(s * gain))) for s in samples),
+    )
+    return boosted.tobytes()
+
+
 def has_vietnamese_diacritics(text: str) -> bool:
     return bool(
         re.search(
@@ -97,12 +315,28 @@ def extract_wake_command(heard_text: str, wake_words: List[str]) -> Optional[str
     text = heard_text.strip()
     if not text:
         return None
+
     ordered = sorted([w.strip() for w in wake_words if w.strip()], key=len, reverse=True)
     for w in ordered:
         pattern = rf"(?:^|[\s,.:;!?-]){re.escape(w)}(?:$|[\s,.:;!?-]+)"
         m = re.search(pattern, text, flags=re.I)
         if m:
             return text[m.end():].strip().lstrip(",.:;!?- ")
+
+    tokens = re.findall(r"[^\s,.:;!?-]+", text)
+    if tokens:
+        first_word = tokens[0].lower()
+        if len(first_word) >= 3:
+            for tgt in ("eddie", "eddy", "edie"):
+                if difflib.SequenceMatcher(None, first_word, tgt).ratio() >= 0.75:
+                    return text[len(tokens[0]):].strip().lstrip(",.:;!?- ")
+        if len(tokens) >= 2:
+            two_words = f"{tokens[0]} {tokens[1]}".lower()
+            for tgt in ("ê đi", "ét đi", "e đi", "hey eddie", "hey eddy"):
+                if difflib.SequenceMatcher(None, two_words, tgt).ratio() >= 0.78:
+                    idx_end = text.lower().find(tokens[1].lower(), len(tokens[0])) + len(tokens[1])
+                    return text[idx_end:].strip().lstrip(",.:;!?- ")
+
     return None
 
 
@@ -110,6 +344,7 @@ def resolve_bilingual_transcript(
     vi_text: str,
     en_text: str,
     app_index: Optional[InstalledAppIndex] = None,
+    wake_words: Optional[List[str]] = None,
 ) -> str:
     vi = (vi_text or "").strip()
     en = (en_text or "").strip()
@@ -117,6 +352,16 @@ def resolve_bilingual_transcript(
         return en
     if not en:
         return vi
+
+    if wake_words:
+        vi_wake = extract_wake_command(vi, wake_words)
+        en_wake = extract_wake_command(en, wake_words)
+        if en_wake is not None and vi_wake is None:
+            if has_vietnamese_diacritics(vi) and len(vi.split()) >= 2:
+                vi_after = " ".join(vi.split()[1:])
+                if len(vi_after) >= len(en_wake):
+                    return f"EDDIE {vi_after}"
+            return en
 
     if not has_vietnamese_diacritics(vi):
         return en
@@ -149,12 +394,18 @@ def tts_cache_key(text: str, voice: str, rate: str) -> str:
 
 
 class VoiceEngine:
-    """Quản lý STT song ngữ, Wake Word nền và TTS tốc độ cao có Cache đĩa + phản hồi tức thì."""
-
-    def __init__(self, app_index: Optional[InstalledAppIndex] = None, cache_dir: Optional[Path] = None) -> None:
+    def __init__(
+        self,
+        app_index: Optional[InstalledAppIndex] = None,
+        cache_dir: Optional[Path] = None,
+        sensitivity: str = "high",
+        auto_gain: bool = True,
+    ) -> None:
         self.app_index = app_index
         self.cache_dir = cache_dir or (get_user_data_dir() / "tts_cache")
         self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self.sensitivity = sensitivity if sensitivity in SENSITIVITY_PRESETS else "high"
+        self.auto_gain = auto_gain
 
         self._tts_queue: queue.Queue = queue.Queue()
         self._tts_stop_event = threading.Event()
@@ -172,8 +423,18 @@ class VoiceEngine:
         self._wake_paused = threading.Event()
         self._wake_thread: Optional[threading.Thread] = None
 
-        self._energy_threshold: float = 300.0
+        self._noise_floor: float = 95.0
+        self._energy_threshold: float = 125.0
         self._calibrated: bool = False
+
+    def set_mic_options(self, sensitivity: str = "high", auto_gain: bool = True) -> None:
+        self.sensitivity = sensitivity if sensitivity in SENSITIVITY_PRESETS else "high"
+        self.auto_gain = bool(auto_gain)
+        preset = SENSITIVITY_PRESETS[self.sensitivity]
+        self._energy_threshold = max(
+            preset["min_floor"],
+            min(preset["max_floor"], self._noise_floor * preset["mult"]),
+        )
 
     @property
     def is_listening(self) -> bool:
@@ -195,15 +456,32 @@ class VoiceEngine:
                 with sr.Microphone() as source:
                     chunks = max(1, int(duration * source.SAMPLE_RATE / source.CHUNK))
                     rms_vals = [compute_rms_16bit(source.stream.read(source.CHUNK)) for _ in range(chunks)]
-            avg_rms = (sum(rms_vals) / len(rms_vals)) if rms_vals else 180.0
-            threshold = max(170.0, min(850.0, avg_rms * 1.55))
-            self._energy_threshold = threshold
+            if rms_vals:
+                rms_vals.sort()
+                median_rms = rms_vals[len(rms_vals) // 2]
+            else:
+                median_rms = 90.0
+            self._noise_floor = max(35.0, median_rms)
+            preset = SENSITIVITY_PRESETS[self.sensitivity]
+            self._energy_threshold = max(
+                preset["min_floor"],
+                min(preset["max_floor"], self._noise_floor * preset["mult"]),
+            )
             self._calibrated = True
-            return True, int(threshold)
+            return True, int(self._energy_threshold)
         except OSError:
             return False, int(self._energy_threshold)
         finally:
             self._wake_paused.clear()
+
+    def _build_audio_data(self, frames: List[bytes], sample_rate: int, sample_width: int) -> "sr.AudioData":
+        raw_pcm = b"".join(frames)
+        if sample_width == 2:
+            raw_pcm = highpass_filter_16bit(raw_pcm, alpha=0.96)
+            if self.auto_gain:
+                raw_pcm = normalize_pcm_16bit(raw_pcm, target_peak=18000, max_gain=6.0)
+            raw_pcm = pad_silence_16bit(raw_pcm, sample_rate=sample_rate, pad_sec=0.25)
+        return sr.AudioData(raw_pcm, sample_rate, sample_width)
 
     def listen_once(
         self,
@@ -212,6 +490,7 @@ class VoiceEngine:
         phrase_limit: float = 25.0,
         pause_threshold: float = 1.3,
         beep: bool = True,
+        wake_words: Optional[List[str]] = None,
     ) -> Tuple[bool, str]:
         if sr is None:
             return False, "Lỗi: Chưa cài thư viện SpeechRecognition / PyAudio."
@@ -234,9 +513,13 @@ class VoiceEngine:
 
                     if not self._calibrated:
                         cal_chunks = max(1, int(0.35 / chunk_sec))
-                        cal_rms = [compute_rms_16bit(source.stream.read(source.CHUNK)) for _ in range(cal_chunks)]
-                        avg_bg = sum(cal_rms) / len(cal_rms)
-                        self._energy_threshold = max(170.0, min(850.0, avg_bg * 1.55))
+                        cal_rms = sorted(compute_rms_16bit(source.stream.read(source.CHUNK)) for _ in range(cal_chunks))
+                        self._noise_floor = max(35.0, cal_rms[len(cal_rms) // 2])
+                        preset = SENSITIVITY_PRESETS[self.sensitivity]
+                        self._energy_threshold = max(
+                            preset["min_floor"],
+                            min(preset["max_floor"], self._noise_floor * preset["mult"]),
+                        )
                         self._calibrated = True
 
                     if beep:
@@ -245,8 +528,10 @@ class VoiceEngine:
                     start_time = time.time()
                     speech_started = False
                     last_speech_time = start_time
-                    pre_roll_max = max(2, int(0.35 / chunk_sec))
+                    pre_roll_max = max(4, int(0.65 / chunk_sec))
                     pre_roll: List[bytes] = []
+                    onset_thresh = self._energy_threshold
+                    sustain_thresh = max(55.0, self._energy_threshold * 0.84)
 
                     while not self._listen_stop_event.is_set():
                         now = time.time()
@@ -262,19 +547,20 @@ class VoiceEngine:
                         buf = source.stream.read(source.CHUNK)
                         rms = compute_rms_16bit(buf)
 
-                        if rms >= self._energy_threshold:
-                            if not speech_started:
+                        if not speech_started:
+                            if rms >= onset_thresh:
                                 speech_started = True
                                 frames.extend(pre_roll)
-                            last_speech_time = now
-                            frames.append(buf)
-                        else:
-                            if speech_started:
                                 frames.append(buf)
+                                last_speech_time = now
                             else:
                                 pre_roll.append(buf)
                                 if len(pre_roll) > pre_roll_max:
                                     pre_roll.pop(0)
+                        else:
+                            frames.append(buf)
+                            if rms >= sustain_thresh:
+                                last_speech_time = now
 
             if beep:
                 play_beep(580, 75)
@@ -285,8 +571,8 @@ class VoiceEngine:
             if not frames:
                 return False, "Không thu được giọng nói nào (hoặc bạn đã dừng trước khi nói)."
 
-            audio_data = sr.AudioData(b"".join(frames), sample_rate, sample_width)
-            return self._transcribe_audio(audio_data, stt_mode=stt_mode)
+            audio_data = self._build_audio_data(frames, sample_rate, sample_width)
+            return self._transcribe_audio(audio_data, stt_mode=stt_mode, wake_words=wake_words)
 
         except sr.RequestError as exc:
             return False, f"Lỗi kết nối dịch vụ nhận diện giọng nói Google: {exc}"
@@ -296,32 +582,45 @@ class VoiceEngine:
             self._is_listening.clear()
             self._wake_paused.clear()
 
-    def _transcribe_audio(self, audio_data: "sr.AudioData", stt_mode: str) -> Tuple[bool, str]:
+    def _transcribe_audio(
+        self,
+        audio_data: "sr.AudioData",
+        stt_mode: str,
+        wake_words: Optional[List[str]] = None,
+    ) -> Tuple[bool, str]:
         mode = (stt_mode or "bilingual").strip()
 
-        def _recognize_lang(lang_code: str) -> str:
+        def _recognize_alts(lang_code: str) -> List[Tuple[str, float]]:
             rec = sr.Recognizer()
             try:
-                return rec.recognize_google(audio_data, language=lang_code).strip()
+                raw = rec.recognize_google(audio_data, language=lang_code, show_all=True)
+                return parse_google_alternatives(raw)
             except Exception:
-                return ""
+                return []
 
         if mode in {"vi-VN", "en-US", "en-GB"}:
-            res = _recognize_lang(mode)
-            if res:
-                return True, res
+            alts = _recognize_alts(mode)
+            if alts:
+                # Nếu đang nghe wake word, ưu tiên phương án có tên EDDIE trong top 3
+                if wake_words:
+                    for txt, _c in alts[:3]:
+                        if extract_wake_command(txt, wake_words) is not None:
+                            return True, txt
+                return True, alts[0][0]
             return False, "Không nhận diện rõ giọng nói. Hãy thử nói chậm và rõ hơn."
 
         with ThreadPoolExecutor(max_workers=2) as pool:
-            fut_vi = pool.submit(_recognize_lang, "vi-VN")
-            fut_en = pool.submit(_recognize_lang, "en-US")
-            vi_text = fut_vi.result()
-            en_text = fut_en.result()
+            fut_vi = pool.submit(_recognize_alts, "vi-VN")
+            fut_en = pool.submit(_recognize_alts, "en-US")
+            vi_alts = fut_vi.result()
+            en_alts = fut_en.result()
 
-        best = resolve_bilingual_transcript(vi_text, en_text, app_index=self.app_index)
+        best = select_best_bilingual_hypothesis(
+            vi_alts, en_alts, app_index=self.app_index, wake_words=wake_words
+        )
         if best:
             return True, best
-        return False, "Không nghe rõ câu lệnh. Bạn vui lòng nói lại gần micro hơn."
+        return False, "Không nghe rõ câu lệnh. Bạn vui lòng nói lại rõ chữ hơn."
 
     def start_wake_word(
         self,
@@ -352,8 +651,8 @@ class VoiceEngine:
 
     def _capture_vad_phrase(
         self,
-        max_wait_sec: float = 2.5,
-        pause_sec: float = 1.0,
+        max_wait_sec: float = 2.8,
+        pause_sec: float = 1.05,
         max_phrase_sec: float = 12.0,
     ) -> Optional["sr.AudioData"]:
         with self._mic_lock:
@@ -361,11 +660,16 @@ class VoiceEngine:
                 sample_rate = source.SAMPLE_RATE
                 sample_width = source.SAMPLE_WIDTH
                 chunk_sec = float(source.CHUNK) / float(sample_rate)
+                preset = SENSITIVITY_PRESETS[self.sensitivity]
 
                 if not self._calibrated:
                     cal_chunks = max(1, int(0.35 / chunk_sec))
-                    cal_rms = [compute_rms_16bit(source.stream.read(source.CHUNK)) for _ in range(cal_chunks)]
-                    self._energy_threshold = max(170.0, min(850.0, (sum(cal_rms) / len(cal_rms)) * 1.55))
+                    cal_rms = sorted(compute_rms_16bit(source.stream.read(source.CHUNK)) for _ in range(cal_chunks))
+                    self._noise_floor = max(35.0, cal_rms[len(cal_rms) // 2])
+                    self._energy_threshold = max(
+                        preset["min_floor"],
+                        min(preset["max_floor"], self._noise_floor * preset["mult"]),
+                    )
                     self._calibrated = True
 
                 start_t = time.time()
@@ -373,7 +677,7 @@ class VoiceEngine:
                 last_voice_t = start_t
                 frames: List[bytes] = []
                 pre_roll: List[bytes] = []
-                pre_max = max(2, int(0.35 / chunk_sec))
+                pre_max = max(4, int(0.65 / chunk_sec))
 
                 while not self._wake_stop_event.is_set() and not self._wake_paused.is_set():
                     now = time.time()
@@ -386,23 +690,32 @@ class VoiceEngine:
 
                     buf = source.stream.read(source.CHUNK)
                     rms = compute_rms_16bit(buf)
-                    if rms >= self._energy_threshold:
-                        if not started:
+                    onset_thresh = self._energy_threshold
+                    sustain_thresh = max(55.0, self._energy_threshold * 0.82)
+
+                    if not started:
+                        if rms >= onset_thresh:
                             started = True
                             frames.extend(pre_roll)
-                        last_voice_t = now
-                        frames.append(buf)
-                    else:
-                        if started:
                             frames.append(buf)
+                            last_voice_t = now
                         else:
+                            self._noise_floor = self._noise_floor * 0.96 + rms * 0.04
+                            self._energy_threshold = max(
+                                preset["min_floor"],
+                                min(preset["max_floor"], self._noise_floor * preset["mult"]),
+                            )
                             pre_roll.append(buf)
                             if len(pre_roll) > pre_max:
                                 pre_roll.pop(0)
+                    else:
+                        frames.append(buf)
+                        if rms >= sustain_thresh:
+                            last_voice_t = now
 
                 if not started or len(frames) < 4:
                     return None
-                return sr.AudioData(b"".join(frames), sample_rate, sample_width)
+                return self._build_audio_data(frames, sample_rate, sample_width)
 
     def _wake_loop(
         self,
@@ -427,7 +740,7 @@ class VoiceEngine:
                 continue
 
             try:
-                audio = self._capture_vad_phrase(max_wait_sec=2.5, pause_sec=1.0, max_phrase_sec=12.0)
+                audio = self._capture_vad_phrase(max_wait_sec=2.8, pause_sec=1.05, max_phrase_sec=12.0)
             except OSError as exc:
                 on_error(f"Lỗi micro khi nghe rảnh tay: {exc}")
                 time.sleep(2.0)
@@ -436,7 +749,7 @@ class VoiceEngine:
             if audio is None or self._wake_stop_event.is_set() or self._wake_paused.is_set():
                 continue
 
-            ok, heard = self._transcribe_audio(audio, stt_mode=stt_mode)
+            ok, heard = self._transcribe_audio(audio, stt_mode=stt_mode, wake_words=targets)
             if not ok or not heard:
                 continue
 
@@ -455,22 +768,18 @@ class VoiceEngine:
                 time.sleep(0.08)
 
             try:
-                follow_audio = self._capture_vad_phrase(max_wait_sec=5.0, pause_sec=1.3, max_phrase_sec=15.0)
+                follow_audio = self._capture_vad_phrase(max_wait_sec=5.5, pause_sec=1.35, max_phrase_sec=15.0)
                 if follow_audio is not None:
-                    f_ok, f_text = self._transcribe_audio(follow_audio, stt_mode=stt_mode)
+                    f_ok, f_text = self._transcribe_audio(follow_audio, stt_mode=stt_mode, wake_words=targets)
                     if f_ok and f_text:
                         on_detected(f_text)
             except OSError:
                 continue
 
-    # ------------------------------------------------------------------
-    # TTS SIÊU TỐC: Cache đĩa + Nạp trước (pre-warm) + Phản hồi tức thì
-    # ------------------------------------------------------------------
     def _cache_file_for(self, text: str, voice: str, rate: str) -> Path:
         return self.cache_dir / f"{tts_cache_key(text, voice, rate)}.mp3"
 
     def prewarm_phrases(self, phrases: List[str], voice: str, rate: str) -> None:
-        """Tải sẵn file âm thanh của các câu ngắn hay dùng vào cache ngay khi mở app."""
         if edge_tts is None or str(voice).startswith("sapi5:"):
             return
 
@@ -494,7 +803,6 @@ class VoiceEngine:
         threading.Thread(target=_bg_warm, daemon=True).start()
 
     def play_instant_ack(self, phrase: str = "Đã nhận.", voice: str = "vi-VN-HoaiMyNeural", rate: str = "+15%") -> None:
-        """Phát ngay tiếng xác nhận (< 50ms) và đọc 'Đã nhận' nếu đã có sẵn trong cache."""
         def _ack_worker() -> None:
             play_ack_chime()
             if not phrase.strip():
@@ -589,7 +897,6 @@ class VoiceEngine:
             except Exception:
                 sapi_engine = None
 
-        # Giữ 1 event loop cố định cho toàn bộ vòng đời app giúp giảm độ trễ khởi tạo Edge TTS
         tts_loop = asyncio.new_event_loop()
 
         while True:

@@ -11,6 +11,30 @@ from core.version import DEFAULT_GITHUB_REPO
 
 DEFAULT_CONFIG: Dict[str, Any] = {
     "language": "vi",
+    "user_name": "Huy Hà",
+    "user_plan": "Premium",
+    "sidebar_collapsed": False,
+    "dashboard_panels": {
+        "answer": True,
+        "system": True,
+        "quick_actions": True,
+        "recent": True,
+    },
+    "dashboard_layout": {
+        "right_column_width": 376,
+        "answer_height": 235,
+        "system_height": 148,
+        "quick_actions_height": 124,
+        "recent_height": 124,
+    },
+    "quick_actions": [
+        {"label": "Mở YouTube", "cmd": "mở youtube"},
+        {"label": "Mở Notion", "cmd": "mở notion"},
+        {"label": "Mở AutoCAD", "cmd": "mở autocad"},
+        {"label": "Tư vấn màn hình", "cmd": "tư vấn phần mềm đang chạy"},
+        {"label": "Meta TFT", "cmd": "meta TFT hiện tại"},
+        {"label": "Top YouTube", "cmd": "những video tôi hay xem trên youtube"},
+    ],
     "stt_language": "bilingual",
     "tts_enabled": True,
     "tts_instant_ack": True,
@@ -18,6 +42,11 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "tts_voice": "vi-VN-HoaiMyNeural",
     "tts_rate": "+15%",
     "allow_browser_history_scan": True,
+    "prefer_installed_apps": True,
+    "youtube_prefer_installed_app": True,
+    "mic_sensitivity": "high",
+    "mic_auto_gain": True,
+    "reuse_open_app_windows": True,
     "youtube_open_in_app_window": True,
     "allow_screen_analysis": True,
     "ai_provider": "auto_smart",
@@ -37,7 +66,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "speech_pause_threshold": 1.3,
     "speech_phrase_limit": 25,
     "dry_run_default": False,
-    "wake_words": ["eddie", "eddy", "edi", "ê đi", "ét đi", "e đi", "hey eddie", "hey trợ lý"],
+    "wake_words": ["eddie", "eddy", "edi", "edie", "addy", "ê đi", "ét đi", "e đi", "ế đi", "ít đi", "hey eddie", "hey eddy", "hey trợ lý"],
     "voice_corrections": {
         "tên file": "Teamfight Tactics",
         "tên phai": "Teamfight Tactics",
@@ -52,8 +81,24 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "đít cốt": "Discord",
         "ô tô két": "AutoCAD",
         "auto két": "AutoCAD",
+        "ô tô cát": "AutoCAD",
+        "rê vít": "Revit",
+        "re vít": "Revit",
+        "bằng ét": "bằng Edge",
+        "trên ét": "trên Edge",
+        "bằng ếch": "bằng Edge",
+        "trình duyệt ét": "trình duyệt Edge",
+        "bằng cờ rôm": "bằng Chrome",
+        "bằng chờ rôm": "bằng Chrome",
+        "mở cờ rôm": "mở Chrome",
+        "ếch seo": "Excel",
+        "ích seo": "Excel",
+        "phô tô sốp": "Photoshop",
         "du túp": "YouTube",
         "phây búc": "Facebook",
+        "gít hắp": "GitHub",
+        "pai thần": "Python",
+        "bê đê ép": "PDF",
         "mở music": "mở Notion",
     },
     "websites": {
@@ -163,6 +208,8 @@ class ConfigManager:
                     merged["gemini_model"] = "gemini-3.5-flash-lite"
                 if merged.get("ai_provider") == "hybrid_offline":
                     merged["ai_provider"] = "auto_smart"
+                if "prefer_installed_apps" not in raw and "youtube_prefer_installed_app" in raw:
+                    merged["prefer_installed_apps"] = bool(raw["youtube_prefer_installed_app"])
                 self.data = merged
         except (OSError, json.JSONDecodeError) as exc:
             print(f"[Cảnh báo] Không đọc được config.json ({exc}). Dùng cấu hình mặc định.")

@@ -1,22 +1,20 @@
-EDDIE ASSISTANT v6.0.0 - PHAN HOI TUC THI, YOUTUBE & TRO LY GAME TFT
+EDDIE v26.12.17.16.02 — TUY CHON BANG DASHBOARD & TUY CHINH KICH THUOC
 =====================================================================
 
-TINH NANG MOI TRONG v6:
-1. Phan hoi giong noi sieu toc:
-   - Tu dong phat tieng xac nhan & giong "Da nhan." ngay lap tuc khi ghi nhan lenh.
-   - Luu cache am thanh TTS vao o dia & nap truoc cac cau mau -> bam Nghe thu va phan hoi nhanh hon han.
-   - Toc do doc mac dinh +15% (co the chon Windows Offline SAPI5 neu muon do tre 0ms).
+DIEM MOI TRONG BAN 26.12.17.16.02:
+1. Tich hop tuy chon bat/tat cac bang hien thi trong Cai dat -> Muc 1 (Giao dien & Bang hien thi Dashboard):
+   - Bang Cau tra loi AI
+   - Bang Tong quan he thong (hien thi muc su dung % & nhiet do °C cua CPU, RAM, GPU)
+   - Bang Goi y mo nhanh (mo nhanh ung dung & tac vu pho bien)
+   - Bang Lich su hoat dong gan day
+   (Co the bat/tat doc lap tung bang; neu tat het 4 bang, qua cau 3D AI Orb tu gian rong toan man hinh.)
 
-2. Quet du lieu lich su & danh sach phat YouTube:
-   - Khi noi: "mo video come my way tren youtube" -> EDDIE tu quet lich su xem & bookmarks tren Edge/Chrome/Brave,
-     chon dung video ban hay bat nhieu lan nhat va mo thang trong cua so ung dung rieng!
-   - Co the hoi: "nhung video toi hay xem tren youtube".
+2. Tuy chinh kich thuoc cac bang hien thi theo 2 cach:
+   - Keo tha truc tiep tren Trang chu: keo thanh vien ben trai cot bang de chinh do rong,
+     va keo thanh ngang o day moi bang de chinh chieu cao tung bang.
+   - Chinh chinh xac trong Cai dat -> Muc Giao dien bang thanh truot px hoac cac goi kich thuoc (Gon / Tieu chuan / Rong).
+   - Kich thuoc tu dong luu vao config.json.
 
-3. Tro ly Game Teamfight Tactics (TFT) & Phan mem dang mo:
-   - Hoi "meta TFT hien tai" -> EDDIE tra cuu Google Search qua Gemini de tom tat doi hinh manh nhat hien tai.
-   - Khi dang choi TFT, noi "EDDIE, tu van ban dau nay" hoac "goi y game toi dang choi" -> EDDIE nhin man hinh
-     hien tai va doc goi y doi hinh / lap do ngan gon ngay trong tran!
-
-CAP NHAT TU BAN v5:
-- Day code v6 len GitHub va chay Actions co dien release_tag = v6.0.0 ->
-  tren ban v5 dang cai trong may chi can bam nut "Cap nhat" la tu nang cap len v6!
+LUU Y VE CAM BIEN NHIET DO TREN WINDOWS:
+- Nhiet do GPU NVIDIA duoc doc tu dong qua nvidia-smi (khong can cai them gi).
+- Nhiet do CPU/RAM se doc tu dong qua ACPI hoac LibreHardwareMonitor / OpenHardwareMonitor neu dang chay tren may.

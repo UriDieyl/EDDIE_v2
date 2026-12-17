@@ -24,7 +24,7 @@ LANG = {
         "chk_startup": "Khởi động cùng Windows",
         "chk_silent_bg": "Ẩn cửa sổ khi gọi ngầm",
         "lbl_stt_mode": "Ngôn ngữ nghe:",
-        "input_placeholder": "Nhập/nói lệnh (vd: mở video come my way trên youtube, meta TFT, tư vấn bàn đấu này...)",
+        "input_placeholder": "Nhập/nói lệnh (vd: mở youtube -> mở video come my way | dừng video | trong Notion tìm...)",
         "tray_show": "Mở trợ lý EDDIE",
         "tray_listen": "Ra lệnh giọng nói ngay",
         "tray_update": "Kiểm tra cập nhật",
@@ -36,8 +36,10 @@ LANG = {
         "lbl_tts_voice": "Giọng đọc phản hồi (Tiếng Việt / Tiếng Anh):",
         "lbl_tts_rate": "Tốc độ đọc phản hồi (khuyên dùng +15% cho nhanh):",
         "lbl_tts_instant_ack": "Phát phản hồi âm thanh tức thì ngay khi nhận yêu cầu",
+        "lbl_yt_prefer_app": "Ưu tiên mở YouTube bằng phần mềm/shortcut đã cài trên máy",
+        "lbl_reuse_open_win": "Tương tác trực tiếp trên phần mềm đang mở (không mở thêm cửa sổ trùng)",
         "lbl_yt_history": "Tự quét lịch sử xem & danh sách phát YouTube trên trình duyệt",
-        "lbl_yt_app_win": "Mở video YouTube trong cửa sổ ứng dụng riêng (tách khỏi tab Edge)",
+        "lbl_yt_app_win": "Nếu chưa cài app YouTube, mở trong cửa sổ ứng dụng riêng (tách khỏi Edge)",
         "lbl_screen_assist": "Cho phép nhìn màn hình khi bạn hỏi gợi ý game / phần mềm (TFT...)",
         "btn_test_voice": "Nghe thử giọng đọc (tức thì)",
         "lbl_ai_provider": "Chế độ bộ não (tiết kiệm API):",
@@ -58,9 +60,10 @@ LANG = {
         "saved_ok": "Đã lưu cài đặt thành công.",
         "welcome_msg": (
             "Xin chào! EDDIE v{version} đã sẵn sàng:\n"
-            "• Phản hồi giọng nói siêu tốc: Có âm báo & giọng xác nhận ngay lập tức khi nhận lệnh, tự lưu cache giọng đọc.\n"
-            "• YouTube thông minh: Nói \"mở video come my way trên youtube\" -> tự quét lịch sử xem & playlist tìm video bạn hay bật nhất để phát ngay.\n"
-            "• Trợ lý Game & TFT: Nói \"meta TFT hiện tại\" để tra meta mới nhất, hoặc \"tư vấn bàn đấu này\" / \"gợi ý game tôi đang chơi\" để EDDIE xem màn hình và tư vấn trực tiếp.\n"
+            "• Ưu tiên phần mềm cài sẵn & Tương tác ngay trên cửa sổ đang mở:\n"
+            "  Ví dụ: nói \"mở youtube\" -> sau đó nói tiếp \"mở video come my way\" (hoặc \"dừng video\", \"video tiếp theo\", \"toàn màn hình\") — EDDIE thao tác trực tiếp ngay trong phần mềm YouTube đang mở mà không bật cửa sổ mới.\n"
+            "• Tương tác với mọi phần mềm đang mở: \"chuyển sang Notion\", \"trong Notion tìm kế hoạch\", \"gõ xin chào vào Notepad\", \"đang mở những phần mềm nào\".\n"
+            "• Trợ lý Game & TFT: \"meta TFT hiện tại\", \"tư vấn bàn đấu này\".\n"
             "• Phím tắt: [{voice_hk}] nói lệnh | [{toggle_hk}] ẩn/hiện cửa sổ.\n"
         ),
         "user_prefix": "Bạn",
@@ -100,7 +103,7 @@ LANG = {
         "chk_startup": "Run at Windows Startup",
         "chk_silent_bg": "Stay hidden on wake",
         "lbl_stt_mode": "Speech Lang:",
-        "input_placeholder": "Type/speak (e.g., play come my way on youtube, TFT meta, advise my current game...)",
+        "input_placeholder": "Type/speak (e.g., open youtube -> play video come my way | pause video | search in Notion...)",
         "tray_show": "Show EDDIE",
         "tray_listen": "Speak Command Now",
         "tray_update": "Check for Updates",
@@ -112,8 +115,10 @@ LANG = {
         "lbl_tts_voice": "Voice Reply Speaker:",
         "lbl_tts_rate": "Voice Reply Speed (+15% recommended):",
         "lbl_tts_instant_ack": "Play instant sound/voice confirmation upon command",
-        "lbl_yt_history": "Scan local browser YouTube history & bookmarks for most-watched videos",
-        "lbl_yt_app_win": "Open YouTube video in dedicated app window (separate from Edge tabs)",
+        "lbl_yt_prefer_app": "Prioritize installed YouTube app/shortcut on this PC",
+        "lbl_reuse_open_win": "Interact directly inside already-open windows (no duplicate windows)",
+        "lbl_yt_history": "Scan browser YouTube history & bookmarks for most-watched videos",
+        "lbl_yt_app_win": "Fallback: open YouTube in dedicated app window if no app is installed",
         "lbl_screen_assist": "Allow on-demand screen inspection for game/app coaching (TFT...)",
         "btn_test_voice": "Test Selected Voice (Instant)",
         "lbl_ai_provider": "Smart Brain Mode:",
@@ -134,9 +139,9 @@ LANG = {
         "saved_ok": "Settings saved successfully.",
         "welcome_msg": (
             "Hello! EDDIE v{version} is ready:\n"
-            "• Instant Voice Feedback: Cached neural voice + immediate acknowledgment when receiving commands.\n"
-            "• Smart YouTube History: Say \"play come my way on youtube\" to auto-play your most-watched match.\n"
-            "• Game & TFT Coach: Ask \"current TFT meta\" or \"advise my current game\" for live screen coaching.\n"
+            "• Installed-App Priority & Live Window Interaction:\n"
+            "  Say \"open youtube\" then \"play video come my way\" — EDDIE searches and plays directly inside the already-open YouTube app without opening a new window.\n"
+            "• Control any open app: \"switch to Notion\", \"search plan in Notion\", \"pause video\", \"next video\".\n"
         ),
         "user_prefix": "You",
         "user_voice_prefix": "You (voice)",

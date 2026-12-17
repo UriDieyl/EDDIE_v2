@@ -1,13 +1,13 @@
-name: Build EDDIE v6 Installer & Release
+name: Build EDDIE Installer & Release
 
 on:
   push:
     branches: [ main, master ]
-    tags: [ 'v*' ]
+    tags: [ 'v*', '26.*' ]
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Version tag to publish GitHub Release (e.g. v6.0.0) - leave empty for build only'
+        description: 'Version tag (e.g. v26.12.17.16.02) - leave empty for build only'
         required: false
         default: ''
 
@@ -35,31 +35,31 @@ jobs:
           New-Item -ItemType Directory -Force -Path assets/fonts
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/google/fonts/main/ofl/montserrat/Montserrat%5Bwght%5D.ttf" -OutFile "assets/fonts/Montserrat-Regular.ttf"
 
-      - name: Build Standalone EXE
+      - name: Build Standalone EXE with Hexagonal E Icon
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name "EDDIEAssistant" --collect-all customtkinter --collect-all edge_tts --add-data "assets;assets" --hidden-import=pystray --hidden-import=PIL._tkinter_finder --hidden-import=pyttsx3.drivers --hidden-import=pyttsx3.drivers.sapi5 main.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name "EDDIEAssistant" --icon "assets/icons/eddie.ico" --collect-all webview --collect-all customtkinter --collect-all edge_tts --add-data "ui/web;ui/web" --add-data "assets;assets" --hidden-import=webview.platforms.winforms --hidden-import=clr --hidden-import=pystray --hidden-import=PIL._tkinter_finder --hidden-import=pyttsx3.drivers --hidden-import=pyttsx3.drivers.sapi5 main.py
 
       - name: Build Windows Installer (Inno Setup)
         shell: pwsh
         run: |
-          $ver = if ("${{ github.event.inputs.release_tag }}" -ne "") { "${{ github.event.inputs.release_tag }}".TrimStart('v') } elseif ("${{ github.ref_name }}".StartsWith("v")) { "${{ github.ref_name }}".TrimStart('v') } else { "6.0.0" }
+          $ver = if ("${{ github.event.inputs.release_tag }}" -ne "") { "${{ github.event.inputs.release_tag }}".TrimStart('v') } elseif ("${{ github.ref_name }}".StartsWith("v") -or "${{ github.ref_name }}" -match "^\d+\.\d+") { "${{ github.ref_name }}".TrimStart('v') } else { "26.12.17.16.02" }
           iscc "/DAppVersion=$ver" installer.iss
 
       - name: Upload Installer & EXE Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: EDDIEAssistant-v6-Installer
+          name: EDDIE-26.12.17.16.02-Installer
           path: |
-            installer_out/EDDIEAssistant_Setup.exe
+            installer_out/EDDIE_Setup.exe
             dist/EDDIEAssistant.exe
 
       - name: Publish GitHub Release (if tag or release_tag provided)
-        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release_tag != ''
+        if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.release_tag != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}
-          name: EDDIE Assistant ${{ github.event.inputs.release_tag || github.ref_name }}
+          name: EDDIE ${{ github.event.inputs.release_tag || github.ref_name }}
           generate_release_notes: true
           files: |
-            installer_out/EDDIEAssistant_Setup.exe
+            installer_out/EDDIE_Setup.exe
             dist/EDDIEAssistant.exe

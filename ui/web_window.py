@@ -1,0 +1,740 @@
+"""Cửa sổ Desktop hiện đại bằng PyWebView (Edge WebView2) kết nối trực tiếp tới toàn bộ lõi Python của EDDIE.
+Hỗ trợ:
+- Giao diện Dark Navy + Electric Blue + Gradient Tím + Glassmorphism + 3D Holographic AI Orb.
+- Thu gọn/mở rộng thanh bên mượt mà, thu gọn xuống System Tray, Phím tắt toàn cục, Gọi rảnh tay EDDIE.
+- Tất cả thuộc tính nội bộ đều có tiền tố '_' để pywebview chỉ serialize các hàm API công khai.
+"""
+
+from datetime import datetime
+import json
+import os
+import threading
+import webbrowser
+import time
+from typing import Any, Dict, List, Optional
+
+from PIL import Image, ImageDraw
+import psutil
+
+try:
+    import webview
+except ImportError:
+    webview = None
+
+try:
+    import pystray
+except ImportError:
+    pystray = None
+
+try:
+    import keyboard
+except ImportError:
+    keyboard = None
+
+from core.brain import AssistantBrain
+from core.config_manager import ConfigManager, get_resource_path
+from core.history_manager import HistoryManager
+from core.startup_manager import is_startup_enabled, set_startup_enabled
+from core.system_monitor import SystemHardwareMonitor
+from core.updater import GitHubUpdater
+from core.version import APP_VERSION
+from core.voice import AVAILABLE_TTS_VOICES, VoiceEngine
+from locales import tr
+
+
+def create_tray_icon_image() -> Image.Image:
+    icon_png = get_resource_path("assets/icons/eddie.png")
+    if icon_png.exists():
+        try:
+            return Image.open(icon_png).convert("RGBA").resize((64, 64))
+        except Exception:
+            pass
+    img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    draw.polygon([(32, 3), (58, 18), (58, 46), (32, 61), (6, 46), (6, 18)], fill=(12, 22, 54, 255), outline=(34, 211, 238, 255))
+    draw.rectangle([20, 18, 26, 46], fill=(165, 243, 252, 255))
+    draw.rectangle([20, 18, 44, 24], fill=(165, 243, 252, 255))
+    draw.rectangle([20, 29, 40, 35], fill=(165, 243, 252, 255))
+    draw.rectangle([20, 40, 44, 46], fill=(165, 243, 252, 255))
+    return img
+
+
+class EddieWebBridge:
+    """Cầu nối JS <-> Python an toàn luồng cho giao diện EDDIE v7."""
+
+    def __init__(
+        self,
+        config: ConfigManager,
+        brain: AssistantBrain,
+        voice: VoiceEngine,
+        history: HistoryManager,
+        start_minimized: bool = False,
+    ) -> None:
+        self._config = config
+        self._brain = brain
+        self._voice = voice
+        self._history = history
+        self._start_minimized = start_minimized
+
+        self._window = None
+        self._tray_icon = None
+        self._voice_hk_handle = None
+        self._toggle_hk_handle = None
+        self._last_hk_time = 0.0
+        self._busy = False
+        self._is_hidden = False
+        self._is_maximized = False
+        self._stop_metrics = threading.Event()
+        self._hw_monitor = SystemHardwareMonitor()
+        self._mic_calibrated_label = "Mic: Siêu nhạy"
+        self._voice.set_mic_options(
+            sensitivity=str(config.get("mic_sensitivity", "high")),
+            auto_gain=bool(config.get("mic_auto_gain", True)),
+        )
+
+        # Đồng bộ trạng thái Startup thực tế với Windows Registry
+        actual_startup = is_startup_enabled()
+        if config.get("run_at_startup") != actual_startup:
+            config.set("run_at_startup", actual_startup, auto_save=True)
+
+    # ------------------------------------------------------------------
+    # Internal helpers (prefixed with _ so pywebview ignores them)
+    # ------------------------------------------------------------------
+    def _attach_window(self, window: Any) -> None:
+        self._window = window
+
+    def _eval_js(self, js_code: str) -> None:
+        if self._window is None:
+            return
+        try:
+            self._window.evaluate_js(js_code)
+        except Exception:
+            pass
+
+    def _push_status(self, mode: str, voice_text: str, sys_text: str) -> None:
+        payload = json.dumps({"mode": mode, "voice_text": voice_text, "sys_text": sys_text}, ensure_ascii=False)
+        self._eval_js(f"window.eddieOnStatus && window.eddieOnStatus({payload})")
+
+    def _push_message(
+        self,
+        sender: str,
+        label: str,
+        text: str,
+        include_recent: bool = False,
+        intent: str = "action",
+        sources: Optional[List[Dict[str, str]]] = None,
+        query: str = "",
+    ) -> None:
+        payload: Dict[str, Any] = {
+            "sender": sender,
+            "label": label,
+            "text": text,
+            "intent": intent,
+            "sources": sources or [],
+            "query": query,
+            "time": datetime.now().strftime("%H:%M:%S"),
+        }
+        if include_recent:
+            payload["history_recent"] = self._history.get_recent(3)
+        encoded = json.dumps(payload, ensure_ascii=False)
+        self._eval_js(f"window.eddieOnMessage && window.eddieOnMessage({encoded})")
+
+    def _push_metrics(self, snapshot: Dict[str, Any]) -> None:
+        data = dict(snapshot)
+        data["mic_text"] = self._mic_calibrated_label
+        payload = json.dumps(data, ensure_ascii=False)
+        self._eval_js(f"window.eddieOnMetrics && window.eddieOnMetrics({payload})")
+
+    def _notify_tray(self, title: str, message: str) -> None:
+        if self._tray_icon is not None and self._is_hidden:
+            try:
+                short = message.replace("\n", " ")[:180]
+                self._tray_icon.notify(short, title)
+            except Exception:
+                pass
+
+    def _effective_voice_and_rate(self) -> tuple[str, str]:
+        voice_id = self._config.get("tts_voice", "vi-VN-HoaiMyNeural")
+        tts_lang = self._config.get("tts_language", "vi-VN")
+        if tts_lang == "en-US" and voice_id.startswith("vi-"):
+            voice_id = "en-US-AriaNeural"
+        elif tts_lang == "vi-VN" and voice_id.startswith("en-"):
+            voice_id = "vi-VN-HoaiMyNeural"
+        rate = self._config.get("tts_rate", "+15%")
+        return voice_id, rate
+
+    def _speak_reply(self, text: str) -> None:
+        if not self._config.get("tts_enabled", True):
+            return
+        voice_id, rate = self._effective_voice_and_rate()
+        self._voice.speak(text, voice=voice_id, rate=rate, interrupt=True)
+
+    def _play_instant_ack(self) -> None:
+        if not self._config.get("tts_instant_ack", True):
+            return
+        voice_id, rate = self._effective_voice_and_rate()
+        lang = self._config.get("language", "vi")
+        phrase = tr(lang, "ack_phrase_en", "Got it.") if voice_id.startswith("en-") else tr(lang, "ack_phrase_vi", "Đã nhận.")
+        if not self._config.get("tts_enabled", True):
+            phrase = ""
+        self._voice.play_instant_ack(phrase=phrase, voice=voice_id, rate=rate)
+
+    def _prewarm_tts_cache(self) -> None:
+        voice_id, rate = self._effective_voice_and_rate()
+        phrases = [
+            "Đã nhận.",
+            "Got it.",
+            "Tôi đang nghe.",
+            tr("vi", "test_voice_sample_vi"),
+            tr("en", "test_voice_sample_en"),
+        ]
+        self._voice.prewarm_phrases(phrases, voice=voice_id, rate=rate)
+
+    def _idle_status(self) -> None:
+        hk = self._config.get("voice_hotkey", "ctrl+alt+space")
+        if self._config.get("wake_word_enabled", True):
+            self._push_status("idle", f"Hãy nói 'EDDIE, <lệnh>' hoặc bấm {hk}...", "Hệ thống: Sẵn sàng")
+        else:
+            self._push_status("idle", f"Hãy nói một câu lệnh ({hk})...", "Hệ thống: Sẵn sàng")
+
+    def _on_started(self) -> None:
+        """Khởi động các dịch vụ chạy nền sau khi cửa sổ WebView2 mở lên."""
+        self._setup_tray()
+        self._register_global_hotkeys()
+        if self._config.get("wake_word_enabled", True):
+            self._start_wake_word()
+        threading.Thread(target=self._background_startup_worker, daemon=True).start()
+        threading.Thread(target=self._metrics_loop, daemon=True).start()
+        if self._start_minimized:
+            time.sleep(0.25)
+            self.window_hide_to_tray()
+
+    def _background_startup_worker(self) -> None:
+        self._prewarm_tts_cache()
+        ok, _ = self._voice.calibrate_noise(duration=0.4)
+        self._mic_calibrated_label = "Mic: Đã lọc ồn" if ok else "Mic: Chưa mở"
+        if self._config.get("auto_check_update", True) and self._config.get("github_repo", "").strip():
+            time.sleep(1.5)
+            updater = GitHubUpdater(self._config.get("github_repo", ""), APP_VERSION)
+            info = updater.check_latest()
+            if info.get("ok") and info.get("has_update"):
+                self._eval_js("window.eddieOnUpdateBadge && window.eddieOnUpdateBadge(true)")
+                self._notify_tray("EDDIE — Có bản cập nhật mới", f"Phiên bản {info.get('latest_version')} đã sẵn sàng!")
+
+    def _metrics_loop(self) -> None:
+        while not self._stop_metrics.is_set():
+            try:
+                snap = self._hw_monitor.get_snapshot(quick=False)
+                self._push_metrics(snap)
+            except Exception:
+                pass
+            self._stop_metrics.wait(2.5)
+
+    def _start_wake_word(self) -> None:
+        self._voice.start_wake_word(
+            wake_words=self._config.get("wake_words", ["eddie"]),
+            stt_mode=self._config.get("stt_language", "bilingual"),
+            on_detected=lambda cmd: self._execute_command_async(cmd, source="voice", from_bg=self._is_hidden),
+            on_prompt_command=self._on_wake_prompt_only,
+            on_error=lambda err: self._push_message("system", "Hệ thống", err),
+        )
+
+    def _on_wake_prompt_only(self) -> None:
+        msg = "Tôi đang nghe." if self._config.get("language", "vi") == "vi" else "Listening."
+        self._notify_tray("EDDIE", msg)
+        self._speak_reply(msg)
+
+    def _register_global_hotkeys(self) -> None:
+        if keyboard is None:
+            return
+        for handle in (self._voice_hk_handle, self._toggle_hk_handle):
+            if handle is not None:
+                try:
+                    keyboard.remove_hotkey(handle)
+                except Exception:
+                    pass
+        self._voice_hk_handle = None
+        self._toggle_hk_handle = None
+
+        voice_hk = self._config.get("voice_hotkey", "ctrl+alt+space")
+        toggle_hk = self._config.get("toggle_hotkey", "ctrl+alt+e")
+
+        try:
+            self._voice_hk_handle = keyboard.add_hotkey(voice_hk, self._on_voice_hotkey)
+        except Exception:
+            pass
+        if toggle_hk and toggle_hk.lower() != voice_hk.lower():
+            try:
+                self._toggle_hk_handle = keyboard.add_hotkey(toggle_hk, self._toggle_window_visibility)
+            except Exception:
+                pass
+
+    def _on_voice_hotkey(self) -> None:
+        now = time.time()
+        if now - self._last_hk_time < 0.45:
+            return
+        self._last_hk_time = now
+        if self._voice.is_listening:
+            self._voice.stop_listening_and_process()
+        else:
+            self._start_listening_async(from_hotkey=True)
+
+    def _toggle_window_visibility(self) -> None:
+        if self._is_hidden:
+            self._show_window()
+        else:
+            self.window_hide_to_tray()
+
+    def _show_window(self) -> None:
+        if self._window is None:
+            return
+        try:
+            self._window.show()
+            self._window.restore()
+            self._is_hidden = False
+        except Exception:
+            pass
+
+    def _setup_tray(self) -> None:
+        if pystray is None:
+            return
+        menu = pystray.Menu(
+            pystray.MenuItem("Ra lệnh giọng nói ngay", lambda _i, _it: self._start_listening_async(True)),
+            pystray.MenuItem("Mở trợ lý EDDIE", lambda _i, _it: self._show_window()),
+            pystray.MenuItem("Kiểm tra cập nhật", lambda _i, _it: self.check_updates(True)),
+            pystray.MenuItem("Thoát hoàn toàn", lambda _i, _it: self._quit_app()),
+        )
+        self._tray_icon = pystray.Icon("EDDIE", create_tray_icon_image(), f"EDDIE Assistant v{APP_VERSION}", menu)
+        threading.Thread(target=self._tray_icon.run, daemon=True).start()
+
+    def _quit_app(self) -> None:
+        self._stop_metrics.set()
+        self._voice.stop_wake_word()
+        self._voice.cancel_listening()
+        self._voice.stop_speaking()
+        if self._tray_icon is not None:
+            try:
+                self._tray_icon.stop()
+            except Exception:
+                pass
+        if self._window is not None:
+            try:
+                self._window.destroy()
+            except Exception:
+                pass
+        os._exit(0)
+
+    def _execute_command_async(self, cmd: str, source: str = "text", from_bg: bool = False) -> None:
+        clean = (cmd or "").strip()
+        if not clean or self._busy:
+            return
+        self._busy = True
+        if from_bg and self._is_hidden and not self._config.get("wake_silent_background", True):
+            self._show_window()
+
+        self._play_instant_ack()
+        sender_lbl = "Bạn (giọng nói)" if source == "voice" else "Bạn"
+        self._push_message("user", sender_lbl, clean)
+        self._push_status("processing", "Đang xử lý yêu cầu...", "Hệ thống: Đang xử lý")
+
+        dry_run = bool(self._config.get("dry_run_default", False))
+
+        def worker() -> None:
+            intent = "action"
+            sources: List[Dict[str, str]] = []
+            spoken = ""
+            try:
+                detailed = self._brain.process_detailed(clean, dry_run=dry_run)
+                result = str(detailed.get("reply", ""))
+                spoken = str(detailed.get("spoken", result))
+                intent = str(detailed.get("intent", "action"))
+                sources = list(detailed.get("sources", []) or [])
+            except Exception as exc:
+                result = f"Đã xảy ra lỗi không mong muốn: {exc}"
+                spoken = result
+                intent = "error"
+            finally:
+                self._busy = False
+
+            self._history.add(clean, result, source=f"{source}:{intent}")
+            self._push_message(
+                "bot",
+                "EDDIE",
+                result,
+                include_recent=True,
+                intent=intent,
+                sources=sources,
+                query=clean,
+            )
+            if from_bg:
+                self._notify_tray("EDDIE", spoken or result)
+            self._speak_reply(spoken or result)
+            self._idle_status()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _start_listening_async(self, from_hotkey: bool = False) -> None:
+        if self._busy or self._voice.is_listening:
+            return
+        self._voice.stop_speaking()
+        if from_hotkey and self._is_hidden and not self._config.get("wake_silent_background", True):
+            self._show_window()
+
+        hk = self._config.get("voice_hotkey", "ctrl+alt+space")
+        self._push_status("listening", f"Đang nghe... (bấm nút mic hoặc {hk} để gửi ngay)", "Hệ thống: Đang nghe")
+        if self._is_hidden:
+            self._notify_tray("EDDIE", "Đang nghe lệnh giọng nói...")
+
+        stt_mode = self._config.get("stt_language", "bilingual")
+        pause_sec = float(self._config.get("speech_pause_threshold", 1.3))
+        phrase_lim = float(self._config.get("speech_phrase_limit", 25))
+
+        def worker() -> None:
+            try:
+                ok, text = self._voice.listen_once(
+                    stt_mode=stt_mode,
+                    timeout=7.0,
+                    phrase_limit=phrase_lim,
+                    pause_threshold=pause_sec,
+                    beep=True,
+                    wake_words=self._config.get("wake_words", ["eddie"]),
+                )
+            except Exception as exc:
+                ok, text = False, f"Lỗi thu âm: {exc}"
+
+            if ok:
+                self._execute_command_async(text, source="voice", from_bg=self._is_hidden)
+            elif text == "CANCELLED":
+                self._push_message("system", "Hệ thống", "Đã hủy thu âm giọng nói.")
+                self._idle_status()
+            else:
+                self._push_message("system", "Hệ thống", text)
+                if self._is_hidden:
+                    self._notify_tray("EDDIE", text)
+                self._idle_status()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    # ------------------------------------------------------------------
+    # Public JS API Methods (invoked via window.pywebview.api.*)
+    # ------------------------------------------------------------------
+    def get_initial_state(self) -> Dict[str, Any]:
+        snap = self._hw_monitor.get_snapshot(quick=True)
+        snap["mic_text"] = self._mic_calibrated_label
+        welcome_text = tr(
+            self._config.get("language", "vi"),
+            "welcome_msg",
+            "Xin chào! EDDIE đã sẵn sàng.",
+            version=APP_VERSION,
+            voice_hk=self._config.get("voice_hotkey", "ctrl+alt+space"),
+            toggle_hk=self._config.get("toggle_hotkey", "ctrl+alt+e"),
+        )
+        return {
+            "version": APP_VERSION,
+            "config": dict(self._config.data),
+            "voices": AVAILABLE_TTS_VOICES,
+            "recent_history": self._history.get_recent(3),
+            "metrics": snap,
+            "welcome_messages": [
+                {
+                    "sender": "system",
+                    "label": "Hệ thống",
+                    "text": welcome_text,
+                    "time": datetime.now().strftime("%H:%M:%S"),
+                }
+            ],
+        }
+
+    def set_sidebar_collapsed(self, collapsed: bool) -> bool:
+        self._config.set("sidebar_collapsed", bool(collapsed), auto_save=True)
+        return True
+
+    def save_dashboard_layout(self, layout_payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Lưu ngay kích thước cột & từng bảng khi người dùng kéo thả trực tiếp trên Dashboard."""
+        if not isinstance(layout_payload, dict):
+            return dict(self._config.get("dashboard_layout", {}))
+        cur = dict(self._config.get("dashboard_layout", {}))
+        bounds = {
+            "right_column_width": (260, 660),
+            "answer_height": (130, 560),
+            "system_height": (115, 340),
+            "quick_actions_height": (90, 280),
+            "recent_height": (90, 280),
+        }
+        for key, (lo, hi) in bounds.items():
+            if key in layout_payload:
+                try:
+                    cur[key] = max(lo, min(hi, int(round(float(layout_payload[key])))))
+                except (TypeError, ValueError):
+                    pass
+        self._config.set("dashboard_layout", cur, auto_save=True)
+        return cur
+
+    def window_minimize(self) -> None:
+        if self._window is not None:
+            self._window.minimize()
+
+    def window_toggle_maximize(self) -> None:
+        if self._window is None:
+            return
+        try:
+            if self._is_maximized:
+                self._window.restore()
+                self._is_maximized = False
+            else:
+                self._window.maximize()
+                self._is_maximized = True
+        except Exception:
+            pass
+
+    def window_hide_to_tray(self) -> None:
+        if self._tray_icon is not None and self._window is not None:
+            try:
+                self._window.hide()
+                self._is_hidden = True
+                hk = self._config.get("voice_hotkey", "ctrl+alt+space")
+                self._notify_tray("EDDIE", f"Đang chạy ngầm. Nói 'EDDIE, <lệnh>' hoặc bấm {hk}.")
+                return
+            except Exception:
+                pass
+        self._quit_app()
+
+    def open_external_url(self, url: str) -> bool:
+        if url and str(url).startswith(("http://", "https://")):
+            webbrowser.open(str(url))
+            return True
+        return False
+
+    def submit_command(self, text: str) -> bool:
+        self._execute_command_async(text, source="text", from_bg=False)
+        return True
+
+    def toggle_mic(self) -> bool:
+        if self._voice.is_listening:
+            self._voice.stop_listening_and_process()
+        else:
+            self._start_listening_async(from_hotkey=False)
+        return True
+
+    def cancel_mic(self) -> bool:
+        self._voice.cancel_listening()
+        return True
+
+    def stop_speaking(self) -> bool:
+        self._voice.stop_speaking()
+        return True
+
+    def calibrate_mic(self) -> bool:
+        def worker() -> None:
+            self._push_status("processing", "Đang đo tiếng ồn phòng (giữ yên 1 giây)...", "Hệ thống: Đang lọc ồn Mic")
+            ok, val = self._voice.calibrate_noise(duration=0.8)
+            self._mic_calibrated_label = "Mic: Đã lọc ồn" if ok else "Mic: Chưa mở"
+            msg = (
+                f"Đã lọc ồn Mic thành công (ngưỡng: {val})."
+                if ok
+                else "Không mở được micro để lọc ồn. Hãy kiểm tra micro hoặc PyAudio."
+            )
+            self._push_message("system", "Hệ thống", msg)
+            self._idle_status()
+
+        threading.Thread(target=worker, daemon=True).start()
+        return True
+
+    def test_voice(self, voice_id: str, rate: str) -> bool:
+        lang = self._config.get("language", "vi")
+        sample = (
+            tr(lang, "test_voice_sample_en")
+            if str(voice_id).startswith("en-")
+            else tr(lang, "test_voice_sample_vi")
+        )
+        self._voice.speak(sample, voice=voice_id, rate=rate, interrupt=True)
+        return True
+
+    def quick_update_setting(self, key: str, value: Any) -> Dict[str, Any]:
+        self._config.set(key, value, auto_save=True)
+        if key == "wake_word_enabled":
+            if value:
+                self._start_wake_word()
+            else:
+                self._voice.stop_wake_word()
+            self._idle_status()
+        elif key == "stt_language" and self._config.get("wake_word_enabled", True):
+            self._start_wake_word()
+        return dict(self._config.data)
+
+    def save_settings(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        startup_want = payload.pop("run_at_startup", None)
+        for k, v in payload.items():
+            self._config.set(k, v, auto_save=False)
+
+        startup_msg = ""
+        if startup_want is not None and bool(startup_want) != is_startup_enabled():
+            ok, msg = set_startup_enabled(bool(startup_want))
+            self._config.set("run_at_startup", is_startup_enabled(), auto_save=False)
+            startup_msg = f" {msg}"
+
+        self._config.save()
+        self._register_global_hotkeys()
+        self._voice.set_mic_options(
+            sensitivity=str(self._config.get("mic_sensitivity", "high")),
+            auto_gain=bool(self._config.get("mic_auto_gain", True)),
+        )
+        self._prewarm_tts_cache()
+        if self._config.get("wake_word_enabled", True):
+            self._start_wake_word()
+        else:
+            self._voice.stop_wake_word()
+        self._idle_status()
+        return {
+            "ok": True,
+            "message": f"Đã lưu cài đặt thành công.{startup_msg}",
+            "config": dict(self._config.data),
+        }
+
+    def get_history(self) -> List[Dict[str, Any]]:
+        return self._history.get_all()
+
+    def clear_history(self) -> bool:
+        self._history.clear()
+        return True
+
+    def get_apps_overview(self) -> Dict[str, Any]:
+        wins = self._brain.executor.window_ctrl.list_open_windows()
+        installed = [
+            {"name": disp, "kind": kind}
+            for disp, _target, kind in sorted(
+                self._brain.app_index.entries.values(), key=lambda x: x[0].lower()
+            )
+        ]
+        return {"open_windows": wins, "installed_apps": installed}
+
+    def focus_window_by_hwnd(self, hwnd: int) -> bool:
+        self._brain.executor.window_ctrl.focus_window(int(hwnd))
+        return True
+
+    def refresh_app_index(self) -> int:
+        self._brain.app_index.refresh()
+        return len(self._brain.app_index.entries)
+
+    def get_tasks_overview(self, target_hwnd: Optional[int] = None) -> Dict[str, Any]:
+        plugins = [
+            {"name": item.get("name", ""), "keywords": item.get("keywords", [])}
+            for item in self._brain.plugins.commands
+        ]
+        ctx = self._brain.context_engine.get_running_context(
+            preferred_hwnd=target_hwnd,
+            last_app_hint=self._brain.executor.last_active_app,
+        )
+        return {
+            "plugins": plugins,
+            "macros": dict(self._config.get("macros", {})),
+            "running_context": ctx,
+        }
+
+    def run_contextual_task(self, command: str, target_hwnd: Optional[int] = None) -> bool:
+        clean = (command or "").strip()
+        if not clean or self._busy:
+            return False
+        self._busy = True
+        self._play_instant_ack()
+        self._push_message("user", "Bạn (Tác vụ theo phần mềm)", clean)
+        self._push_status("processing", "Đang đối chiếu với phần mềm đang chạy...", "Hệ thống: Đang xử lý")
+        dry_run = bool(self._config.get("dry_run_default", False))
+
+        def worker() -> None:
+            try:
+                result = self._brain.process_for_running_app(clean, target_hwnd=target_hwnd, dry_run=dry_run)
+            except Exception as exc:
+                result = f"Lỗi khi đối chiếu tác vụ: {exc}"
+            finally:
+                self._busy = False
+            self._history.add(clean, result, source="task_context")
+            self._push_message("bot", "EDDIE", result, include_recent=True)
+            self._speak_reply(result)
+            self._idle_status()
+
+        threading.Thread(target=worker, daemon=True).start()
+        return True
+
+    def save_macro(self, name: str, steps: List[str]) -> bool:
+        macros = dict(self._config.get("macros", {}))
+        macros[name.strip().lower()] = [s.strip() for s in steps if s.strip()]
+        self._config.set("macros", macros, auto_save=True)
+        return True
+
+    def delete_macro(self, name: str) -> bool:
+        macros = dict(self._config.get("macros", {}))
+        macros.pop(name.strip().lower(), None)
+        self._config.set("macros", macros, auto_save=True)
+        return True
+
+    def check_updates(self, auto_install: bool = False) -> Dict[str, Any]:
+        repo = self._config.get("github_repo", "").strip()
+        updater = GitHubUpdater(repo=repo, current_version=APP_VERSION)
+        info = updater.check_latest()
+        if not info.get("ok"):
+            return {"ok": False, "message": info.get("error", "Không kiểm tra được cập nhật.")}
+        if not info.get("has_update"):
+            return {"ok": True, "message": f"Bạn đang dùng phiên bản mới nhất (v{APP_VERSION})."}
+
+        latest = info.get("latest_version", "")
+        self._eval_js("window.eddieOnUpdateBadge && window.eddieOnUpdateBadge(true)")
+        if auto_install and info.get("download_url"):
+            ok, msg = updater.download_and_apply(
+                info["download_url"],
+                info.get("asset_name", ""),
+                bool(info.get("is_installer", False)),
+            )
+            if ok:
+                threading.Timer(1.2, self._quit_app).start()
+            return {"ok": ok, "message": msg}
+
+        return {
+            "ok": True,
+            "message": f"Có phiên bản mới {latest} trên GitHub! Vào Cài đặt → 'Kiểm tra & Cập nhật ngay' để tự nâng cấp.",
+        }
+
+
+def run_web_app(
+    config: ConfigManager,
+    brain: AssistantBrain,
+    voice: VoiceEngine,
+    history: HistoryManager,
+    start_minimized: bool = False,
+) -> bool:
+    """Khởi chạy cửa sổ Desktop hiện đại bằng PyWebView. Trả về False nếu máy chưa cài pywebview."""
+    if webview is None:
+        return False
+
+    index_html = get_resource_path("ui/web/index.html")
+    if not index_html.exists():
+        return False
+
+    bridge = EddieWebBridge(
+        config=config,
+        brain=brain,
+        voice=voice,
+        history=history,
+        start_minimized=start_minimized,
+    )
+
+    win = webview.create_window(
+        title=f"EDDIE — v{APP_VERSION}",
+        url=index_html.resolve().as_uri(),
+        js_api=bridge,
+        width=1260,
+        height=760,
+        min_size=(960, 620),
+        frameless=True,
+        easy_drag=False,
+        background_color="#040714",
+    )
+    bridge._attach_window(win)
+
+    def on_closing() -> bool:
+        bridge.window_hide_to_tray()
+        return False
+
+    win.events.closing += on_closing
+    webview.start(func=bridge._on_started, debug=False)
+    return True

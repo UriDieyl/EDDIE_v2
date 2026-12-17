@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-title EDDIE Assistant v6
+title EDDIE Assistant v7.0
 
 if exist "EDDIEAssistant.exe" (
     start "" "EDDIEAssistant.exe"

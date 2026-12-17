@@ -122,6 +122,8 @@ class SettingsDialog(ctk.CTkToplevel):
         )
         self.var_tts_rate = ctk.StringVar(value=cfg.get("tts_rate", "+15%"))
         self.var_instant_ack = ctk.BooleanVar(value=bool(cfg.get("tts_instant_ack", True)))
+        self.var_yt_prefer_app = ctk.BooleanVar(value=bool(cfg.get("youtube_prefer_installed_app", True)))
+        self.var_reuse_open_win = ctk.BooleanVar(value=bool(cfg.get("reuse_open_app_windows", True)))
         self.var_yt_history = ctk.BooleanVar(value=bool(cfg.get("allow_browser_history_scan", True)))
         self.var_yt_app_win = ctk.BooleanVar(value=bool(cfg.get("youtube_open_in_app_window", True)))
         self.var_screen_assist = ctk.BooleanVar(value=bool(cfg.get("allow_screen_analysis", True)))
@@ -180,17 +182,31 @@ class SettingsDialog(ctk.CTkToplevel):
             command=self._test_voice,
         ).pack(fill="x", pady=(6, 6))
 
-        self._section_header(frame, "2. Tương tác dữ liệu ứng dụng (YouTube & Game TFT)")
+        self._section_header(frame, "2. Tương tác cửa sổ đang mở, YouTube & Game TFT")
+        ctk.CTkCheckBox(
+            frame,
+            text=_t(self.lang, "lbl_yt_prefer_app", "Ưu tiên mở YouTube bằng phần mềm/shortcut đã cài trên máy"),
+            variable=self.var_yt_prefer_app,
+            font=ui_font(12, "bold"),
+            fg_color=PALETTE["emerald"],
+        ).pack(anchor="w", pady=(6, 4))
+        ctk.CTkCheckBox(
+            frame,
+            text=_t(self.lang, "lbl_reuse_open_win", "Tương tác trực tiếp trên phần mềm đang mở (không mở thêm cửa sổ trùng)"),
+            variable=self.var_reuse_open_win,
+            font=ui_font(12),
+            fg_color=PALETTE["primary"],
+        ).pack(anchor="w", pady=4)
         ctk.CTkCheckBox(
             frame,
             text=_t(self.lang, "lbl_yt_history", "Tự quét lịch sử xem & danh sách phát YouTube trên trình duyệt"),
             variable=self.var_yt_history,
             font=ui_font(12),
             fg_color=PALETTE["primary"],
-        ).pack(anchor="w", pady=(6, 4))
+        ).pack(anchor="w", pady=4)
         ctk.CTkCheckBox(
             frame,
-            text=_t(self.lang, "lbl_yt_app_win", "Mở video YouTube trong cửa sổ ứng dụng riêng (tách khỏi tab Edge)"),
+            text=_t(self.lang, "lbl_yt_app_win", "Nếu chưa cài app YouTube, mở trong cửa sổ ứng dụng riêng (tách khỏi Edge)"),
             variable=self.var_yt_app_win,
             font=ui_font(12),
             fg_color=PALETTE["primary"],
@@ -318,6 +334,8 @@ class SettingsDialog(ctk.CTkToplevel):
         )
         cfg.set("tts_rate", self.var_tts_rate.get(), auto_save=False)
         cfg.set("tts_instant_ack", self.var_instant_ack.get(), auto_save=False)
+        cfg.set("youtube_prefer_installed_app", self.var_yt_prefer_app.get(), auto_save=False)
+        cfg.set("reuse_open_app_windows", self.var_reuse_open_win.get(), auto_save=False)
         cfg.set("allow_browser_history_scan", self.var_yt_history.get(), auto_save=False)
         cfg.set("youtube_open_in_app_window", self.var_yt_app_win.get(), auto_save=False)
         cfg.set("allow_screen_analysis", self.var_screen_assist.get(), auto_save=False)

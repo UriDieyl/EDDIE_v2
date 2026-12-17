@@ -1,10 +1,10 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-title EDDIE Assistant v6 - Tao Bo Cai Dat Windows (Setup.exe)
+title EDDIE v26.12.17.16.02 - Tao Bo Cai Dat Windows (EDDIE_Setup.exe)
 
 echo ============================================================
-echo   EDDIE ASSISTANT v6 - PHAN HOI TUC THI, YOUTUBE & GAME TFT
+echo   EDDIE v26.12.17.16.02 - DONG GOI BO CAI DAT & LOGO LUC GIAC E
 echo ============================================================
 echo.
 
@@ -28,7 +28,7 @@ if not exist ".venv\Scripts\python.exe" (
     %PY_CMD% -m venv .venv
 )
 
-echo [2/5] Dang tai thu vien va font chu Montserrat...
+echo [2/5] Dang tai thu vien va font Montserrat...
 ".venv\Scripts\python.exe" -m pip install --upgrade pip >nul 2>nul
 ".venv\Scripts\pip.exe" install -r requirements_core.txt pyinstaller
 ".venv\Scripts\pip.exe" install PyAudio >nul 2>nul
@@ -36,8 +36,8 @@ echo [2/5] Dang tai thu vien va font chu Montserrat...
 if not exist "assets\fonts" mkdir "assets\fonts"
 powershell -NoProfile -Command "try { Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/google/fonts/main/ofl/montserrat/Montserrat%5Bwght%5D.ttf' -OutFile 'assets\fonts\Montserrat-Regular.ttf' -UseBasicParsing } catch {}" >nul 2>nul
 
-echo [3/5] Dang bien dich EDDIEAssistant.exe...
-".venv\Scripts\pyinstaller.exe" --noconfirm --clean --onefile --windowed --name "EDDIEAssistant" --collect-all customtkinter --collect-all edge_tts --add-data "assets;assets" --hidden-import=pystray --hidden-import=PIL._tkinter_finder --hidden-import=pyttsx3.drivers --hidden-import=pyttsx3.drivers.sapi5 main.py
+echo [3/5] Dang bien dich EDDIEAssistant.exe voi logo luc giac chu E...
+".venv\Scripts\pyinstaller.exe" --noconfirm --clean --onefile --windowed --name "EDDIEAssistant" --icon "assets\icons\eddie.ico" --collect-all webview --collect-all customtkinter --collect-all edge_tts --add-data "ui\web;ui\web" --add-data "assets;assets" --hidden-import=webview.platforms.winforms --hidden-import=clr --hidden-import=pystray --hidden-import=PIL._tkinter_finder --hidden-import=pyttsx3.drivers --hidden-import=pyttsx3.drivers.sapi5 main.py
 if errorlevel 1 (
     echo [LOI] Bien dich .EXE that bai.
     pause
@@ -59,13 +59,13 @@ if not defined ISCC (
 )
 
 if defined ISCC (
-    echo [5/5] Dang dong goi bo cai dat EDDIEAssistant_Setup.exe...
+    echo [5/5] Dang dong goi bo cai dat EDDIE_Setup.exe...
     "%ISCC%" installer.iss
-    if exist "installer_out\EDDIEAssistant_Setup.exe" (
-        copy /Y "installer_out\EDDIEAssistant_Setup.exe" "EDDIEAssistant_Setup.exe" >nul
+    if exist "installer_out\EDDIE_Setup.exe" (
+        copy /Y "installer_out\EDDIE_Setup.exe" "EDDIE_Setup.exe" >nul
         echo.
         echo ============================================================
-        echo   THANH CONG! Da tao xong: EDDIEAssistant_Setup.exe (v6.0.0)
+        echo   THANH CONG! Da tao xong: EDDIE_Setup.exe (v26.12.17.16.02)
         echo ============================================================
     )
 ) else (

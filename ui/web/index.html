@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EDDIE AI — Desktop Dashboard</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Custom Frameless Titlebar -->
+    <div class="titlebar pywebview-drag-region">
+      <div class="titlebar-left">
+        <div class="titlebar-mini-logo">E</div>
+        <span id="titlebar-text">EDDIE AI — Desktop Dashboard v26.12.17.16.02</span>
+      </div>
+      <div class="window-controls">
+        <button class="win-btn" id="btn-win-min" title="Thu nhỏ">&#8211;</button>
+        <button class="win-btn" id="btn-win-max" title="Phóng to / Khôi phục">&#9744;</button>
+        <button class="win-btn close" id="btn-win-close" title="Ẩn xuống khay hệ thống">&#10005;</button>
+      </div>
+    </div>
+
+    <div class="app-body">
+      <!-- Collapsible Left Sidebar -->
+      <aside class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+          <div class="brand-wrap">
+            <div class="brand-hex">
+              <svg width="24" height="24" viewBox="0 0 32 32" fill="none">
+                <defs>
+                  <linearGradient id="eGrad" x1="0" y1="0" x2="32" y2="32">
+                    <stop offset="0%" stop-color="#67e8f9"/>
+                    <stop offset="50%" stop-color="#3b82f6"/>
+                    <stop offset="100%" stop-color="#c084fc"/>
+                  </linearGradient>
+                </defs>
+                <path d="M16 2.5L28 9.2V22.8L16 29.5L4 22.8V9.2L16 2.5Z" stroke="url(#eGrad)" stroke-width="2.2" fill="rgba(56,189,248,0.12)"/>
+                <path d="M11 11H21.5M11 16H19.5M11 21H21.5M11 11V21" stroke="url(#eGrad)" stroke-width="2.6" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <div class="brand-text">
+              <span class="brand-name">EDDIE</span>
+              <span class="brand-sub" id="lbl-brand-sub">Trợ lý ảo thông minh</span>
+            </div>
+          </div>
+          <button class="collapse-btn" id="btn-collapse" title="Thu gọn / Mở rộng thanh bên">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
+        </div>
+
+        <nav class="nav-list" id="nav-list">
+          <button class="nav-item active" data-page="dashboard" data-tooltip="Trang chủ">
+            <span class="nav-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/>
+              </svg>
+            </span>
+            <span class="nav-label" data-i18n="nav_dashboard">Trang chủ</span>
+          </button>
+
+          <button class="nav-item" data-page="assistant" data-tooltip="Trợ lý giọng nói">
+            <span class="nav-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>
+              </svg>
+            </span>
+            <span class="nav-label" data-i18n="nav_assistant">Trợ lý giọng nói</span>
+          </button>
+
+          <button class="nav-item" data-page="tasks" data-tooltip="Tác vụ">
+            <span class="nav-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+              </svg>
+            </span>
+            <span class="nav-label" data-i18n="nav_tasks">Tác vụ</span>
+          </button>
+
+          <button class="nav-item" data-page="history" data-tooltip="Lịch sử">
+            <span class="nav-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>
+              </svg>
+            </span>
+            <span class="nav-label" data-i18n="nav_history">Lịch sử</span>
+          </button>
+
+          <button class="nav-item" data-page="apps" data-tooltip="Ứng dụng">
+            <span class="nav-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
+                <rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
+              </svg>
+            </span>
+            <span class="nav-label" data-i18n="nav_apps">Ứng dụng</span>
+          </button>
+
+          <button class="nav-item" data-page="settings" data-tooltip="Cài đặt">
+            <span class="nav-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+              </svg>
+            </span>
+            <span class="nav-label" data-i18n="nav_settings">Cài đặt</span>
+          </button>
+        </nav>
+
+        <!-- Futuristic Illuminated City Skyline Motif -->
+        <div class="sidebar-city">
+          <svg viewBox="0 0 240 120" preserveAspectRatio="none" fill="none">
+            <defs>
+              <linearGradient id="cityGlow" x1="0" y1="0" x2="240" y2="120">
+                <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.55"/>
+                <stop offset="55%" stop-color="#3b82f6" stop-opacity="0.45"/>
+                <stop offset="100%" stop-color="#a855f7" stop-opacity="0.6"/>
+              </linearGradient>
+              <linearGradient id="cityFill" x1="0" y1="0" x2="0" y2="120">
+                <stop offset="0%" stop-color="#1e3a8a" stop-opacity="0.55"/>
+                <stop offset="100%" stop-color="#070d24" stop-opacity="0.95"/>
+              </linearGradient>
+            </defs>
+            <path d="M0 95 Q85 45 240 72" stroke="url(#cityGlow)" stroke-width="1.6" fill="none" opacity="0.7"/>
+            <path d="M0 105 Q110 62 240 88" stroke="#c084fc" stroke-width="1.1" fill="none" opacity="0.55"/>
+            <rect x="10" y="64" width="18" height="56" fill="url(#cityFill)" stroke="#38bdf8" stroke-opacity="0.35"/>
+            <rect x="33" y="48" width="22" height="72" fill="url(#cityFill)" stroke="#60a5fa" stroke-opacity="0.42"/>
+            <rect x="60" y="70" width="16" height="50" fill="url(#cityFill)" stroke="#38bdf8" stroke-opacity="0.3"/>
+            <polygon points="94,120 94,32 104,18 114,32 114,120" fill="url(#cityFill)" stroke="#67e8f9" stroke-opacity="0.65"/>
+            <line x1="104" y1="8" x2="104" y2="18" stroke="#67e8f9" stroke-width="1.4"/>
+            <rect x="122" y="56" width="20" height="64" fill="url(#cityFill)" stroke="#818cf8" stroke-opacity="0.45"/>
+            <rect x="148" y="42" width="24" height="78" fill="url(#cityFill)" stroke="#a855f7" stroke-opacity="0.45"/>
+            <rect x="178" y="68" width="18" height="52" fill="url(#cityFill)" stroke="#60a5fa" stroke-opacity="0.38"/>
+            <rect x="202" y="54" width="26" height="66" fill="url(#cityFill)" stroke="#c084fc" stroke-opacity="0.42"/>
+          </svg>
+        </div>
+
+        <!-- User Profile Card -->
+        <div class="sidebar-profile" id="sidebar-profile" title="Cài đặt hồ sơ">
+          <div class="profile-avatar" id="profile-avatar">HH</div>
+          <div class="profile-meta">
+            <span class="profile-name" id="profile-name">Huy Hà</span>
+            <span class="profile-badge" id="profile-plan">Premium</span>
+          </div>
+          <span class="profile-chevron">&#8250;</span>
+        </div>
+      </aside>
+
+      <!-- Main Workspace Column -->
+      <div class="main-column">
+        <!-- Minimal Top Navigation Bar -->
+        <header class="topbar">
+          <div class="breadcrumb">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/>
+            </svg>
+            <span>&#8250;</span>
+            <span class="breadcrumb-brand">EDDIE</span>
+            <span>/</span>
+            <span class="breadcrumb-current" id="breadcrumb-current">Trang chủ</span>
+          </div>
+
+          <div class="topbar-right">
+            <div class="top-search">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2.2">
+                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+              <input id="top-search-input" type="text" placeholder="Tìm kiếm..." />
+            </div>
+
+            <!-- Compact System Status Pill -->
+            <div class="sys-pill" id="sys-pill" title="Trạng thái hệ thống theo thời gian thực">
+              <span class="sys-dot" id="sys-dot"></span>
+              <span id="sys-state-text">Hệ thống: Sẵn sàng</span>
+              <span class="sys-sep">|</span>
+              <span id="sys-mic-text">Mic: Đã lọc ồn</span>
+              <span class="sys-sep">|</span>
+              <span class="sys-metric" id="sys-cpu-text">CPU: --%</span>
+              <span class="sys-sep">|</span>
+              <span class="sys-metric" id="sys-ram-text">RAM: --%</span>
+              <span class="sys-sep">|</span>
+              <span class="sys-metric" id="sys-gpu-text">GPU: --</span>
+            </div>
+
+            <button class="icon-btn" id="btn-top-update" title="Kiểm tra cập nhật từ GitHub">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+              </svg>
+              <span class="badge-dot" id="update-badge-dot"></span>
+            </button>
+
+            <button class="icon-btn" id="btn-top-settings" title="Cài đặt nhanh">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <!-- Dynamic Pages -->
+        <main class="page-container">
+          <!-- PAGE 1: DASHBOARD -->
+          <section class="page active" id="page-dashboard">
+            <canvas id="orb-bg-canvas"></canvas>
+
+            <!-- Left / Center AI Orb Workspace -->
+            <div class="dash-main-stage" id="dash-main-stage">
+              <div class="dash-greeting">
+                <h1>
+                  <span id="greeting-line1">Xin chào, tôi là</span> <span class="brand-hl">EDDIE!</span><br/>
+                  <span id="greeting-line2">Tôi có thể giúp gì cho bạn hôm nay?</span>
+                </h1>
+              </div>
+
+              <div class="orb-stage">
+                <div class="mic-deck" id="mic-deck">
+                  <div class="wave-group" id="wave-left"></div>
+                  <div class="mic-center-wrap">
+                    <button class="mic-orb-btn" id="btn-orb-mic" title="Bấm để nói (hoặc Ctrl+Alt+Space)">
+                      <svg id="mic-icon-svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/>
+                        <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                        <line x1="12" y1="19" x2="12" y2="22"/>
+                      </svg>
+                    </button>
+                    <button class="cancel-mic-pill" id="btn-orb-cancel">Hủy</button>
+                  </div>
+                  <div class="wave-group" id="wave-right"></div>
+                </div>
+
+                <div class="voice-status-text" id="voice-status-text">Hãy nói một câu lệnh...</div>
+              </div>
+
+              <div class="dash-bottom">
+                <form class="command-bar" id="dash-cmd-form">
+                  <button type="button" class="cmd-icon-btn" id="btn-bar-mic" title="Nói lệnh">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                      <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/>
+                      <path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>
+                    </svg>
+                  </button>
+                  <button type="button" class="cmd-icon-btn" id="btn-bar-stop-tts" title="Dừng giọng đọc">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c084fc" stroke-width="2.2" stroke-linecap="round">
+                      <line x1="4" y1="9" x2="4" y2="15"/><line x1="8" y1="5" x2="8" y2="19"/>
+                      <line x1="12" y1="8" x2="12" y2="16"/><line x1="16" y1="4" x2="16" y2="20"/>
+                      <line x1="20" y1="10" x2="20" y2="14"/>
+                    </svg>
+                  </button>
+                  <input id="dash-cmd-input" type="text" placeholder="Hỏi thông tin hoặc ra lệnh (vd: tìm phần mềm chỉnh PDF | tìm AutoCAD bằng Edge)..." autocomplete="off" />
+                  <button type="submit" class="cmd-send-btn" title="Thực thi">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
+                    </svg>
+                  </button>
+                </form>
+              </div>
+            </div>
+
+            <!-- Interactive Column Width Drag Handle -->
+            <div class="col-resize-handle" id="col-resize-handle" title="Kéo trái / phải để chỉnh độ rộng cột bảng"></div>
+
+            <!-- Right Column: 4 Toggleable & Individually Resizable Dashboard Panels -->
+            <aside class="dash-right-column" id="dash-right-column">
+              <!-- PANEL 1: AI Answer Panel -->
+              <div class="dash-panel answer-panel-card" id="answer-panel-card" data-panel-key="answer">
+                <div class="answer-panel-header">
+                  <div class="answer-panel-title-wrap">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/>
+                    </svg>
+                    <span class="answer-panel-title" id="answer-panel-title">Câu trả lời AI</span>
+                    <span class="intent-pill" id="answer-intent-pill">Sẵn sàng</span>
+                  </div>
+                  <div class="answer-panel-actions">
+                    <button class="mini-icon-btn" id="btn-copy-answer" title="Sao chép câu trả lời">&#10697;</button>
+                    <button class="mini-icon-btn" id="btn-clear-answer" title="Làm mới bảng trả lời">&#10005;</button>
+                  </div>
+                </div>
+
+                <div class="answer-query-tag selectable" id="answer-query-tag"></div>
+
+                <div class="answer-panel-body scroll-area selectable" id="answer-panel-body">
+                  <div class="answer-empty-state">
+                    <div>Hỏi bất kỳ thông tin nào hoặc ra lệnh điều khiển — EDDIE sẽ tự phân loại và trả lời trực tiếp tại đây.</div>
+                    <button class="answer-sample-chip" data-sample-cmd="Tìm thông tin về các công trình kiến trúc có đường cong nổi tiếng">✦ Tìm thông tin công trình kiến trúc đường cong</button>
+                    <button class="answer-sample-chip" data-sample-cmd="Tìm phần mềm có chức năng nén và chỉnh sửa PDF miễn phí">✦ Tìm phần mềm có chức năng chỉnh sửa PDF</button>
+                    <button class="answer-sample-chip" data-sample-cmd="Tìm kiếm phần mềm AutoCAD bằng Edge">⚡ Tìm kiếm phần mềm AutoCAD bằng Edge</button>
+                  </div>
+                </div>
+
+                <div class="answer-sources" id="answer-sources"></div>
+                <div class="panel-resize-handle" data-resize-panel="answer" title="Kéo lên / xuống để chỉnh chiều cao bảng"></div>
+              </div>
+
+              <!-- PANEL 2: System Overview (CPU, RAM, GPU Usage & Temperatures) -->
+              <div class="dash-panel sys-overview-card" id="system-overview-card" data-panel-key="system">
+                <div class="panel-mini-header">
+                  <span class="panel-mini-title">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/>
+                      <line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/>
+                      <line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/>
+                      <line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/>
+                      <line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/>
+                    </svg>
+                    Tổng quan hệ thống
+                  </span>
+                  <span class="intent-pill action" id="sys-panel-status">Trực tuyến</span>
+                </div>
+
+                <div class="hw-grid">
+                  <div class="hw-metric-tile" title="Mức sử dụng & nhiệt độ CPU (hỗ trợ LibreHardwareMonitor / ACPI)">
+                    <div class="hw-top-row">
+                      <span class="hw-label">CPU</span>
+                      <span class="hw-temp-badge na" id="hw-cpu-temp">--°C</span>
+                    </div>
+                    <div class="hw-pct-val" id="hw-cpu-pct">--%</div>
+                    <div class="hw-bar-track"><div class="hw-bar-fill" id="hw-cpu-bar"></div></div>
+                    <div class="hw-sub" id="hw-cpu-sub">Bộ xử lý</div>
+                  </div>
+
+                  <div class="hw-metric-tile" title="Bộ nhớ RAM đang dùng & nhiệt độ cảm biến (nếu phần cứng hỗ trợ)">
+                    <div class="hw-top-row">
+                      <span class="hw-label">RAM</span>
+                      <span class="hw-temp-badge na" id="hw-ram-temp">--°C</span>
+                    </div>
+                    <div class="hw-pct-val" id="hw-ram-pct">--%</div>
+                    <div class="hw-bar-track"><div class="hw-bar-fill" id="hw-ram-bar"></div></div>
+                    <div class="hw-sub" id="hw-ram-sub">-- / -- GB</div>
+                  </div>
+
+                  <div class="hw-metric-tile" title="Card đồ họa GPU & nhiệt độ (NVIDIA SMI / LibreHardwareMonitor)">
+                    <div class="hw-top-row">
+                      <span class="hw-label">GPU</span>
+                      <span class="hw-temp-badge na" id="hw-gpu-temp">--°C</span>
+                    </div>
+                    <div class="hw-pct-val" id="hw-gpu-pct">--%</div>
+                    <div class="hw-bar-track"><div class="hw-bar-fill" id="hw-gpu-bar"></div></div>
+                    <div class="hw-sub" id="hw-gpu-sub">Đồ họa</div>
+                  </div>
+                </div>
+                <div class="panel-resize-handle" data-resize-panel="system" title="Kéo lên / xuống để chỉnh chiều cao bảng"></div>
+              </div>
+
+              <!-- PANEL 3: Quick Actions / Gợi ý mở nhanh -->
+              <div class="dash-panel quick-actions-card" id="quick-actions-card" data-panel-key="quick_actions">
+                <div class="panel-mini-header">
+                  <span class="panel-mini-title">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+                    </svg>
+                    Gợi ý mở nhanh
+                  </span>
+                  <button class="recent-preview-link" id="btn-open-tasks-from-quick">Tác vụ &#8594;</button>
+                </div>
+                <div class="quick-actions-grid scroll-area" id="quick-actions-grid"></div>
+                <div class="panel-resize-handle" data-resize-panel="quick_actions" title="Kéo lên / xuống để chỉnh chiều cao bảng"></div>
+              </div>
+
+              <!-- PANEL 4: Recent Activity History -->
+              <div class="dash-panel recent-preview-card" id="recent-activity-card" data-panel-key="recent">
+                <div class="recent-preview-header">
+                  <span class="recent-preview-title">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#c084fc" stroke-width="2.2">
+                      <circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>
+                    </svg>
+                    Lịch sử hoạt động
+                  </span>
+                  <button class="recent-preview-link" id="btn-see-all-history">Xem tất cả &#8594;</button>
+                </div>
+                <ul class="recent-preview-list scroll-area" id="recent-preview-list">
+                  <li><span class="recent-dot"></span><span>Chưa có hoạt động nào</span></li>
+                </ul>
+                <div class="panel-resize-handle" data-resize-panel="recent" title="Kéo lên / xuống để chỉnh chiều cao bảng"></div>
+              </div>
+            </aside>
+          </section>
+
+          <!-- PAGE 2: ASSISTANT (VOICE & FULL CHAT WORKSPACE) -->
+          <section class="page" id="page-assistant">
+            <div class="subpage-wrap">
+              <div class="glass-card">
+                <div class="chat-toolbar">
+                  <select class="form-select" id="quick-brain-select" style="min-width: 280px;">
+                    <option value="auto_smart">Bộ não: Tự động tiết kiệm API (Offline → Ollama → Gemini)</option>
+                    <option value="offline_only">Bộ não: Chỉ chạy Offline (0 API Key)</option>
+                    <option value="ollama_first">Bộ não: Ưu tiên Ollama cục bộ</option>
+                    <option value="gemini">Bộ não: Ưu tiên Gemini API</option>
+                    <option value="openai">Bộ não: OpenAI API</option>
+                  </select>
+
+                  <select class="form-select" id="quick-stt-select">
+                    <option value="bilingual">Nghe: Song ngữ (Việt + Anh)</option>
+                    <option value="vi-VN">Nghe: Tiếng Việt (vi-VN)</option>
+                    <option value="en-US">Nghe: English (en-US)</option>
+                  </select>
+
+                  <button class="btn" id="btn-quick-wake">Gọi rảnh tay: BẬT</button>
+                  <button class="btn" id="btn-quick-calibrate">Lọc ồn Mic</button>
+                  <button class="btn btn-amber" id="btn-quick-stop-tts">Dừng đọc</button>
+                  <button class="btn" id="btn-quick-dryrun">Chạy thử: TẮT</button>
+                  <button class="btn" id="btn-clear-chat">Xóa khung chat</button>
+                </div>
+              </div>
+
+              <div class="glass-card" style="flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px;">
+                <div class="chat-feed scroll-area" id="chat-feed"></div>
+                <form class="command-bar" id="chat-cmd-form" style="width: 100%; height: 44px;">
+                  <button type="button" class="cmd-icon-btn" id="btn-chat-mic" title="Nói lệnh">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                      <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/>
+                      <path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>
+                    </svg>
+                  </button>
+                  <input id="chat-cmd-input" type="text" placeholder="Nhập lệnh chi tiết (vd: mở youtube và facebook, trong Notion tìm kế hoạch, tư vấn bàn đấu TFT...)" autocomplete="off" />
+                  <button type="submit" class="cmd-send-btn" title="Gửi lệnh">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                      <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
+                    </svg>
+                  </button>
+                </form>
+              </div>
+            </div>
+          </section>
+
+          <!-- PAGE 3: TASK CENTER (UNIVERSAL RUNNING-APP CONTEXT MATCHER + MACROS + PLUGINS) -->
+          <section class="page" id="page-tasks">
+            <div class="subpage-wrap">
+              <div class="glass-card">
+                <div class="card-title">
+                  <span class="accent">Đối chiếu câu lệnh theo phần mềm đang chạy</span>
+                  <button class="btn" id="btn-refresh-context">Quét phần mềm đang chạy</button>
+                </div>
+
+                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:12px;">
+                  <span style="font-size:12px; color:#94a3b8;">Phần mềm mục tiêu:</span>
+                  <select class="form-select" id="task-running-app-select" style="flex:1; min-width:260px;"></select>
+                  <span id="task-context-badge" style="font-size:11.5px; font-weight:700; color:#38bdf8; padding:5px 10px; border-radius:8px; background:rgba(14,165,233,0.14); border:1px solid rgba(56,189,248,0.4);">Tự động nhận diện</span>
+                </div>
+
+                <form id="task-context-form" style="display:flex; gap:8px; margin-bottom:12px;">
+                  <input class="form-input" id="task-context-input" style="flex:1; height:38px;" placeholder="Nhập câu lệnh / câu hỏi cho phần mềm đang chạy (vd: lưu, mở tìm kiếm, hướng dẫn sửa lỗi trên màn hình, tư vấn bàn đấu...)" autocomplete="off" />
+                  <button type="submit" class="btn btn-primary" style="height:38px;">Đối chiếu & Thực thi</button>
+                </form>
+
+                <div style="font-size:11.5px; color:#94a3b8; margin-bottom:7px;">Gợi ý tác vụ nhanh cho phần mềm đang chọn:</div>
+                <div id="task-context-suggestions" style="display:flex; flex-wrap:wrap; gap:8px;"></div>
+              </div>
+
+              <div class="grid-2">
+                <div class="glass-card">
+                  <div class="card-title"><span class="accent">Kịch bản Macro cá nhân</span></div>
+                  <div id="macros-list"></div>
+                  <div style="display:flex; gap:8px; margin-top:12px; flex-wrap:wrap;">
+                    <input class="form-input" id="new-macro-name" placeholder="Tên macro (vd: buổi sáng)" style="width:155px;" />
+                    <input class="form-input" id="new-macro-steps" placeholder="Các lệnh cách nhau dấu ;" style="flex:1; min-width:160px;" />
+                    <button class="btn btn-emerald" id="btn-add-macro">+ Thêm</button>
+                  </div>
+                </div>
+
+                <div class="glass-card">
+                  <div class="card-title">
+                    <span class="accent">Plugin mở rộng & Công cụ hệ thống</span>
+                    <button class="btn" id="btn-reload-plugins">Nạp lại Plugin</button>
+                  </div>
+                  <div id="plugins-list" style="font-size:12.5px; color:#94a3b8; margin-bottom:10px;">Đang tải...</div>
+                  <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                    <button class="btn" data-run-cmd="kiểm tra hệ thống">Kiểm tra hệ thống</button>
+                    <button class="btn" data-run-cmd="những video tôi hay xem trên youtube">Lịch sử YouTube</button>
+                    <button class="btn" data-run-cmd="cập nhật danh sách ứng dụng">Quét lại Shortcut</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- PAGE 4: HISTORY -->
+          <section class="page" id="page-history">
+            <div class="subpage-wrap">
+              <div class="glass-card" style="flex:1; min-height:0; display:flex; flex-direction:column;">
+                <div class="card-title">
+                  <span class="accent">Lịch sử hoạt động & câu lệnh đầy đủ</span>
+                  <div style="display:flex; gap:8px;">
+                    <input class="form-input" id="history-filter" placeholder="Lọc theo từ khóa..." style="width:220px; height:32px;" />
+                    <button class="btn btn-danger" id="btn-clear-history">Xóa toàn bộ</button>
+                  </div>
+                </div>
+                <div class="scroll-area" id="history-full-list" style="flex:1; overflow-y:auto;"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- PAGE 5: APPLICATIONS -->
+          <section class="page" id="page-apps">
+            <div class="subpage-wrap">
+              <div class="glass-card">
+                <div class="card-title">
+                  <span class="accent">Phần mềm đang mở (Tương tác trực tiếp)</span>
+                  <button class="btn" id="btn-refresh-apps">Làm mới danh sách</button>
+                </div>
+                <div class="grid-3" id="open-windows-grid"></div>
+              </div>
+
+              <div class="glass-card" style="flex:1; min-height:220px; display:flex; flex-direction:column;">
+                <div class="card-title">
+                  <span class="accent">Ứng dụng & Shortcut đã cài trên máy</span>
+                  <input class="form-input" id="apps-filter" placeholder="Tìm ứng dụng cài sẵn..." style="width:230px; height:32px;" />
+                </div>
+                <div class="grid-3 scroll-area" id="installed-apps-grid" style="overflow-y:auto; max-height:320px;"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- PAGE 6: SETTINGS -->
+          <section class="page" id="page-settings">
+            <div class="subpage-wrap">
+              <div class="grid-2">
+                <!-- Card 1: Giao diện & Bảng hiển thị Dashboard -->
+                <div class="glass-card" style="grid-column: 1 / -1;">
+                  <div class="card-title">
+                    <span class="accent">1. Giao diện & Bảng hiển thị Dashboard</span>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                      <button class="btn" id="btn-layout-compact">Bố cục Gọn</button>
+                      <button class="btn" id="btn-layout-standard">Tiêu chuẩn</button>
+                      <button class="btn" id="btn-layout-wide">Rộng</button>
+                      <button class="btn" id="btn-layout-reset">Khôi phục mặc định</button>
+                    </div>
+                  </div>
+
+                  <div class="grid-2">
+                    <div>
+                      <div class="grid-2">
+                        <div class="form-row">
+                          <label>Tên hiển thị hồ sơ</label>
+                          <input class="form-input" id="set-user-name" />
+                        </div>
+                        <div class="form-row">
+                          <label>Nhãn gói / vai trò</label>
+                          <input class="form-input" id="set-user-plan" />
+                        </div>
+                      </div>
+                      <div class="form-row">
+                        <label>Ngôn ngữ giao diện</label>
+                        <select class="form-select" id="set-language">
+                          <option value="vi">Tiếng Việt</option>
+                          <option value="en">English</option>
+                        </select>
+                      </div>
+
+                      <div style="font-size:11.5px; font-weight:700; color:#67e8f9; margin:10px 0 4px 0;">Tùy chọn mở các bảng trên Trang chủ:</div>
+                      <div class="toggle-row">
+                        <span>Bảng Câu trả lời AI</span>
+                        <label class="switch"><input type="checkbox" id="set-panel-answer" /><span class="slider"></span></label>
+                      </div>
+                      <div class="toggle-row">
+                        <span>Bảng Tổng quan hệ thống (CPU, RAM, GPU & Nhiệt độ)</span>
+                        <label class="switch"><input type="checkbox" id="set-panel-system" /><span class="slider"></span></label>
+                      </div>
+                      <div class="toggle-row">
+                        <span>Bảng Gợi ý mở nhanh</span>
+                        <label class="switch"><input type="checkbox" id="set-panel-quick" /><span class="slider"></span></label>
+                      </div>
+                      <div class="toggle-row">
+                        <span>Bảng Lịch sử hoạt động gần đây</span>
+                        <label class="switch"><input type="checkbox" id="set-panel-recent" /><span class="slider"></span></label>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div style="font-size:11.5px; font-weight:700; color:#c084fc; margin:0 0 8px 0;">Tùy chỉnh kích thước bảng (hoặc kéo trực tiếp viền bảng trên Trang chủ):</div>
+                      <div class="range-row">
+                        <div class="range-label-line">
+                          <span>Độ rộng cột bảng bên phải</span>
+                          <span class="range-val-badge" id="val-col-width">376 px</span>
+                        </div>
+                        <input class="form-range" type="range" id="set-col-width" min="260" max="640" step="4" />
+                      </div>
+                      <div class="range-row">
+                        <div class="range-label-line">
+                          <span>Chiều cao Bảng Câu trả lời AI</span>
+                          <span class="range-val-badge" id="val-h-answer">235 px</span>
+                        </div>
+                        <input class="form-range" type="range" id="set-h-answer" min="130" max="540" step="5" />
+                      </div>
+                      <div class="range-row">
+                        <div class="range-label-line">
+                          <span>Chiều cao Bảng Tổng quan hệ thống</span>
+                          <span class="range-val-badge" id="val-h-system">148 px</span>
+                        </div>
+                        <input class="form-range" type="range" id="set-h-system" min="115" max="320" step="5" />
+                      </div>
+                      <div class="range-row">
+                        <div class="range-label-line">
+                          <span>Chiều cao Bảng Gợi ý mở nhanh</span>
+                          <span class="range-val-badge" id="val-h-quick">124 px</span>
+                        </div>
+                        <input class="form-range" type="range" id="set-h-quick" min="90" max="260" step="5" />
+                      </div>
+                      <div class="range-row">
+                        <div class="range-label-line">
+                          <span>Chiều cao Bảng Lịch sử hoạt động</span>
+                          <span class="range-val-badge" id="val-h-recent">124 px</span>
+                        </div>
+                        <input class="form-range" type="range" id="set-h-recent" min="90" max="260" step="5" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Card 2: Giọng nói & Micro -->
+                <div class="glass-card">
+                  <div class="card-title"><span class="accent">2. Giọng nói & Micro</span></div>
+                  <div class="grid-2">
+                    <div class="form-row">
+                      <label>Chế độ nhận diện giọng nói</label>
+                      <select class="form-select" id="set-stt-lang">
+                        <option value="bilingual">Song ngữ (Việt + Anh)</option>
+                        <option value="vi-VN">Tiếng Việt (vi-VN)</option>
+                        <option value="en-US">English (en-US)</option>
+                      </select>
+                    </div>
+                    <div class="form-row">
+                      <label>Độ nhạy micro gọi EDDIE</label>
+                      <select class="form-select" id="set-mic-sens">
+                        <option value="high">Siêu nhạy (nói từ xa bàn làm việc)</option>
+                        <option value="normal">Cân bằng (phòng hơi ồn)</option>
+                        <option value="low">Thấp (phòng rất ồn)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="toggle-row">
+                    <span>Tự động khuếch đại giọng nói nhỏ từ xa (AGC)</span>
+                    <label class="switch"><input type="checkbox" id="set-mic-agc" /><span class="slider"></span></label>
+                  </div>
+                  <div class="form-row">
+                    <label>Giọng đọc phản hồi</label>
+                    <select class="form-select" id="set-tts-voice"></select>
+                  </div>
+                  <div class="grid-2">
+                    <div class="form-row">
+                      <label>Ngôn ngữ đọc</label>
+                      <select class="form-select" id="set-tts-lang">
+                        <option value="vi-VN">Tiếng Việt (vi-VN)</option>
+                        <option value="en-US">English (en-US)</option>
+                        <option value="auto">Tự động</option>
+                      </select>
+                    </div>
+                    <div class="form-row">
+                      <label>Tốc độ đọc</label>
+                      <select class="form-select" id="set-tts-rate">
+                        <option value="+0%">Bình thường (+0%)</option>
+                        <option value="+10%">Nhanh nhẹ (+10%)</option>
+                        <option value="+15%">Nhanh khuyên dùng (+15%)</option>
+                        <option value="+25%">Rất nhanh (+25%)</option>
+                        <option value="+35%">Tối đa (+35%)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="toggle-row">
+                    <span>Đọc phản hồi bằng giọng nói</span>
+                    <label class="switch"><input type="checkbox" id="set-tts-enabled" /><span class="slider"></span></label>
+                  </div>
+                  <div class="toggle-row">
+                    <span>Phản hồi âm thanh tức thì ngay khi nhận lệnh</span>
+                    <label class="switch"><input type="checkbox" id="set-instant-ack" /><span class="slider"></span></label>
+                  </div>
+                  <div style="margin-top:10px;">
+                    <button class="btn" id="btn-test-voice">Nghe thử giọng đọc (tức thì)</button>
+                  </div>
+                </div>
+
+                <!-- Card 2: Tương tác ứng dụng & YouTube & TFT -->
+                <div class="glass-card">
+                  <div class="card-title"><span class="accent">3. Ưu tiên phần mềm & Tương tác toàn hệ thống</span></div>
+                  <div class="toggle-row">
+                    <span>Ưu tiên mở phần mềm / shortcut đã cài sẵn trên máy (áp dụng mọi ứng dụng)</span>
+                    <label class="switch"><input type="checkbox" id="set-prefer-installed" /><span class="slider"></span></label>
+                  </div>
+                  <div class="toggle-row">
+                    <span>Ưu tiên tương tác trực tiếp trên phần mềm đang mở (mọi ứng dụng)</span>
+                    <label class="switch"><input type="checkbox" id="set-reuse-open" /><span class="slider"></span></label>
+                  </div>
+                  <div class="toggle-row">
+                    <span>Quét lịch sử xem & playlist YouTube tìm video hay bật nhất</span>
+                    <label class="switch"><input type="checkbox" id="set-yt-history" /><span class="slider"></span></label>
+                  </div>
+                  <div class="toggle-row">
+                    <span>Dự phòng: Mở YouTube trong cửa sổ app riêng nếu chưa cài phần mềm</span>
+                    <label class="switch"><input type="checkbox" id="set-yt-app-win" /><span class="slider"></span></label>
+                  </div>
+                  <div class="toggle-row">
+                    <span>Cho phép nhìn màn hình khi hỏi tư vấn Game (TFT) / phần mềm</span>
+                    <label class="switch"><input type="checkbox" id="set-screen-assist" /><span class="slider"></span></label>
+                  </div>
+                  <div class="toggle-row">
+                    <span>Gọi rảnh tay chạy ngầm (ví dụ: "EDDIE, mở YouTube")</span>
+                    <label class="switch"><input type="checkbox" id="set-wake-enabled" /><span class="slider"></span></label>
+                  </div>
+                  <div class="toggle-row">
+                    <span>Giữ ẩn cửa sổ khi gọi ngầm ở khay hệ thống</span>
+                    <label class="switch"><input type="checkbox" id="set-silent-bg" /><span class="slider"></span></label>
+                  </div>
+                  <div class="toggle-row">
+                    <span>Khởi động cùng Windows (tự thu gọn khay hệ thống)</span>
+                    <label class="switch"><input type="checkbox" id="set-startup" /><span class="slider"></span></label>
+                  </div>
+                </div>
+
+                <!-- Card 3: Bộ não AI & Tiết kiệm API -->
+                <div class="glass-card">
+                  <div class="card-title"><span class="accent">4. Bộ não AI & Tiết kiệm API</span></div>
+                  <div class="form-row">
+                    <label>Chế độ bộ não</label>
+                    <select class="form-select" id="set-ai-provider">
+                      <option value="auto_smart">Tự động tiết kiệm API (Offline → Ollama → Gemini)</option>
+                      <option value="offline_only">Chỉ chạy Offline (0 API Key)</option>
+                      <option value="ollama_first">Ưu tiên Ollama cục bộ</option>
+                      <option value="gemini">Ưu tiên Gemini API</option>
+                      <option value="openai">OpenAI API</option>
+                    </select>
+                  </div>
+                  <div class="form-row">
+                    <label>Gemini API Key (Free tại aistudio.google.com)</label>
+                    <input class="form-input" id="set-gemini-key" type="password" />
+                  </div>
+                  <div class="form-row">
+                    <label>Model Gemini</label>
+                    <select class="form-select" id="set-gemini-model">
+                      <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Free Tier khuyên dùng)</option>
+                      <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
+                      <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+                      <option value="gemini-3.6-flash">gemini-3.6-flash</option>
+                    </select>
+                  </div>
+                  <div class="grid-2">
+                    <div class="form-row">
+                      <label>Địa chỉ Ollama</label>
+                      <input class="form-input" id="set-ollama-url" />
+                    </div>
+                    <div class="form-row">
+                      <label>Model Ollama</label>
+                      <input class="form-input" id="set-ollama-model" />
+                    </div>
+                  </div>
+                  <div class="grid-2">
+                    <div class="form-row">
+                      <label>OpenAI API Key</label>
+                      <input class="form-input" id="set-openai-key" type="password" />
+                    </div>
+                    <div class="form-row">
+                      <label>Model OpenAI</label>
+                      <input class="form-input" id="set-openai-model" />
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Card 4: Phím tắt, Từ khóa gọi & Cập nhật GitHub -->
+                <div class="glass-card">
+                  <div class="card-title"><span class="accent">5. Phím tắt, Từ khóa & Cập nhật GitHub</span></div>
+                  <div class="form-row">
+                    <label>Từ khóa gọi rảnh tay (cách nhau bởi dấu phẩy)</label>
+                    <input class="form-input" id="set-wake-words" />
+                  </div>
+                  <div class="grid-2">
+                    <div class="form-row">
+                      <label>Phím tắt gọi giọng nói</label>
+                      <input class="form-input" id="set-voice-hk" />
+                    </div>
+                    <div class="form-row">
+                      <label>Phím tắt ẩn/hiện cửa sổ</label>
+                      <input class="form-input" id="set-toggle-hk" />
+                    </div>
+                  </div>
+                  <div class="form-row">
+                    <label>Thời gian im lặng tự ngắt câu (giây)</label>
+                    <input class="form-input" id="set-pause-sec" />
+                  </div>
+                  <div class="form-row">
+                    <label>Kho GitHub cập nhật (dạng user/repo)</label>
+                    <input class="form-input" id="set-github-repo" placeholder="vd: huyha/eddie-assistant" />
+                  </div>
+                  <div class="toggle-row">
+                    <span>Tự kiểm tra cập nhật mới khi mở phần mềm</span>
+                    <label class="switch"><input type="checkbox" id="set-auto-update" /><span class="slider"></span></label>
+                  </div>
+                  <div style="display:flex; gap:10px; margin-top:14px;">
+                    <button class="btn" id="btn-check-update-settings" style="flex:1; justify-content:center;">Kiểm tra & Cập nhật ngay</button>
+                    <button class="btn btn-primary" id="btn-save-settings" style="flex:1; justify-content:center;">Lưu toàn bộ cài đặt</button>
+                  </div>
+                  <div id="settings-feedback" style="margin-top:8px; font-size:12px; color:#34d399; min-height:18px;"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
