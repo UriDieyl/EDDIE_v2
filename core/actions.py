@@ -21,6 +21,11 @@ import psutil
 SW_SHOWNOACTIVATE = 4
 
 from core.app_index import InstalledAppIndex
+from core.browser_profile import (
+    build_chromium_app_launch_args,
+    detect_windows_default_chromium_exe,
+    resolve_app_browser_profile,
+)
 from core.config_manager import ConfigManager
 from core.context_scanner import BrowserYouTubeScanner
 from core.window_controller import WindowController
@@ -68,6 +73,7 @@ class ActionExecutor:
         self.window_ctrl = window_ctrl or WindowController()
         self.last_active_app: str = ""
         self._managed_yt_hwnd: int = 0
+        self._last_launched_targets: Dict[str, Tuple[str, str, str]] = {}
 
     @staticmethod
     def _launch_index_entry(entry: Tuple[str, str, str]) -> str:
@@ -80,33 +86,37 @@ class ActionExecutor:
 
     @staticmethod
     def _find_chromium_exe() -> Optional[str]:
-        candidates = [
-            shutil.which("chrome"),
-            shutil.which("msedge"),
-            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-        ]
-        for cand in candidates:
-            if cand and Path(cand).exists():
-                return cand
-        return None
+        return detect_windows_default_chromium_exe()
 
-    def _open_url_smart(self, url: str, prefer_app_window: bool = False, background: bool = False) -> bool:
-        if prefer_app_window and os.name == "nt":
-            exe = self._find_chromium_exe()
-            if exe:
-                try:
-                    si = None
-                    if background and hasattr(subprocess, "STARTUPINFO"):
-                        si = subprocess.STARTUPINFO()
-                        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-                        si.wShowWindow = SW_SHOWNOACTIVATE
-                    subprocess.Popen([exe, f"--app={url}"], startupinfo=si)
-                    return True
-                except OSError:
-                    pass
+    def _open_url_smart(
+        self,
+        url: str,
+        prefer_app_window: bool = False,
+        background: bool = False,
+        browser_exe: str = "",
+        profile_directory: str = "",
+        user_data_dir: str = "",
+    ) -> bool:
+        """Mở URL bằng ĐÚNG trình duyệt và hồ sơ đã đăng nhập (Profile), không nhảy chuột nếu background=True."""
+        exe = browser_exe or (self._find_chromium_exe() if prefer_app_window else "")
+        if exe and os.name == "nt":
+            try:
+                si = None
+                if background and hasattr(subprocess, "STARTUPINFO"):
+                    si = subprocess.STARTUPINFO()
+                    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                    si.wShowWindow = SW_SHOWNOACTIVATE
+                cmd = build_chromium_app_launch_args(
+                    browser_exe=exe,
+                    url=url,
+                    profile_directory=profile_directory,
+                    user_data_dir=user_data_dir,
+                    app_mode=prefer_app_window,
+                )
+                subprocess.Popen(cmd, startupinfo=si)
+                return True
+            except OSError:
+                pass
         webbrowser.open(url, new=2, autoraise=not background)
         return False
 
@@ -198,6 +208,7 @@ class ActionExecutor:
             if shortcut_entry is not None:
                 try:
                     self.last_active_app = key
+                    self._last_launched_targets[key] = shortcut_entry
                     return self._launch_index_entry(shortcut_entry)
                 except OSError as exc:
                     return f"Lỗi khi mở shortcut '{shortcut_entry[0]}': {exc}"
@@ -252,7 +263,9 @@ class ActionExecutor:
     #    (C) Nếu máy chưa cài app YouTube -> dự phòng mở bằng cửa sổ ứng dụng riêng (--app=) hoặc trình duyệt.
     # ------------------------------------------------------------------
     def open_youtube_search(self, query: str, auto_play: bool = True) -> str:
-        """Mở video YouTube thông minh KHÔNG LÀM NHẢY CON TRỎ CHUỘT và KHÔNG GIÁN ĐOẠN công việc hiện tại."""
+        """Mở video YouTube giữ ĐÚNG phần mềm/tài khoản đã đăng nhập (không mở sang trình duyệt/hồ sơ khác)
+        và không làm nhảy con trỏ chuột của người dùng.
+        """
         clean = query.strip().strip(".,!?\"'")
         prefer_installed = bool(self.config.get("prefer_installed_apps", self.config.get("youtube_prefer_installed_app", True)))
         reuse_open = bool(self.config.get("reuse_open_app_windows", True))
@@ -264,12 +277,14 @@ class ActionExecutor:
 
         matched_title = clean
         matched_url: Optional[str] = None
+        matched_profile_dir: Optional[str] = None
         history_note = ""
         if self.config.get("allow_browser_history_scan", True):
             best = self.yt_scanner.find_best_watched_video(clean)
             if best is not None:
                 matched_title = best["title"]
                 matched_url = best["url"]
+                matched_profile_dir = best.get("profile_dir") or None
                 visits = best.get("visit_count", 1)
                 history_note = (
                     f" (khớp lịch sử hay xem: {visits} lần)"
@@ -286,29 +301,89 @@ class ActionExecutor:
         self.last_active_app = "youtube"
 
         open_yt = self.window_ctrl.find_window("youtube") if reuse_open else None
+        profile_info = resolve_app_browser_profile(
+            app_name="youtube",
+            app_index=self.app_index,
+            open_win=open_yt,
+            last_launched_entry=self._last_launched_targets.get("youtube"),
+            matched_history_profile_dir=matched_profile_dir,
+        )
+        mode = profile_info.get("mode", "default_browser")
+        b_exe = str(profile_info.get("browser_exe", "") or "")
+        prof_dir = str(profile_info.get("profile_directory", "") or "")
+        user_data_dir = str(profile_info.get("user_data_dir", "") or "")
+
+        # Trường hợp A: Phần mềm YouTube đang mở là ứng dụng native độc lập (không phải Edge/Chrome/Brave)
+        if mode == "native_open_window" and open_yt is not None:
+            msg = self.window_ctrl.interact_youtube_window(
+                open_yt,
+                search_text=matched_title,
+                exact_url=None,
+                auto_play_first=False,
+                restore_user_focus=non_intrusive,
+            )
+            return f"{msg}{history_note}"
+
+        # Trường hợp B: Shortcut YouTube cài sẵn là phần mềm native độc lập và chưa mở
+        if mode == "native_shortcut" and profile_info.get("shortcut_entry") is not None:
+            try:
+                ent = profile_info["shortcut_entry"]
+                self._launch_index_entry(ent)
+                self._last_launched_targets["youtube"] = ent
+                yt_win = self.window_ctrl.wait_for_window("youtube", timeout_sec=5.5)
+                if yt_win is not None:
+                    time.sleep(1.0)
+                    msg = self.window_ctrl.interact_youtube_window(
+                        yt_win,
+                        search_text=matched_title,
+                        exact_url=None,
+                        auto_play_first=False,
+                        restore_user_focus=non_intrusive,
+                    )
+                    return f"Đã mở phần mềm {ent[0]}. {msg}{history_note}"
+            except OSError:
+                pass
+
+        # Trường hợp C: YouTube là ứng dụng web (Edge / Chrome / Brave / Cốc Cốc PWA) ĐANG MỞ
         if open_yt is not None:
             yt_title = str(open_yt.get("title", ""))
             is_standalone_yt = not self.window_ctrl.is_browser_window_title(yt_title)
             if is_standalone_yt and (prefer_installed or prefer_app_win):
                 self.window_ctrl.close_window_gracefully(int(open_yt["hwnd"]))
                 time.sleep(0.12)
-                self._open_url_smart(target_url, prefer_app_window=True, background=non_intrusive)
-                return f'Đã phát ngay video "{matched_title}" trong cửa sổ YouTube riêng (giữ nguyên vị trí chuột){history_note}.'
-
-            if not non_intrusive and self.window_ctrl.is_browser_window_title(yt_title):
-                msg = self.window_ctrl.interact_youtube_window(
-                    open_yt,
-                    search_text=matched_title,
-                    exact_url=target_url,
-                    auto_play_first=False,
-                    restore_user_focus=True,
+                self._open_url_smart(
+                    target_url,
+                    prefer_app_window=True,
+                    background=non_intrusive,
+                    browser_exe=b_exe,
+                    profile_directory=prof_dir,
+                    user_data_dir=user_data_dir,
                 )
-                return f"{msg}{history_note}"
+                return f'Đã phát ngay video "{matched_title}" trên đúng phần mềm YouTube đã đăng nhập (giữ nguyên vị trí chuột){history_note}.'
 
-        self._open_url_smart(target_url, prefer_app_window=(prefer_installed or prefer_app_win), background=non_intrusive)
+            if self.window_ctrl.is_browser_window_title(yt_title):
+                self._open_url_smart(
+                    target_url,
+                    prefer_app_window=False,
+                    background=non_intrusive,
+                    browser_exe=b_exe,
+                    profile_directory=prof_dir,
+                    user_data_dir=user_data_dir,
+                )
+                return f'Đã phát ngay video "{matched_title}" ngay trên trình duyệt YouTube đang mở (giữ nguyên tài khoản & chuột){history_note}.'
+
+        # Trường hợp D: YouTube chưa mở -> mở trực tiếp bằng ĐÚNG trình duyệt & ĐÚNG hồ sơ đã đăng nhập của app YouTube cài sẵn
+        self._open_url_smart(
+            target_url,
+            prefer_app_window=(prefer_installed or prefer_app_win),
+            background=non_intrusive,
+            browser_exe=b_exe,
+            profile_directory=prof_dir,
+            user_data_dir=user_data_dir,
+        )
         if matched_url:
-            return f'Đã phát ngay video "{matched_title}" trên YouTube (không làm gián đoạn con trỏ chuột){history_note}.'
-        return f'Đã mở tìm kiếm YouTube cho "{clean}" (giữ nguyên con trỏ chuột).'
+            return f'Đã phát ngay video "{matched_title}" trên phần mềm YouTube đã đăng nhập (không nhảy chuột){history_note}.'
+        return f'Đã mở tìm kiếm YouTube cho "{clean}" trên đúng tài khoản của bạn.'
 
     # ------------------------------------------------------------------
     # 3. Tương tác với các phần mềm đang mở trên máy tính

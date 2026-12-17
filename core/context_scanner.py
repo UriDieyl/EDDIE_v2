@@ -79,7 +79,7 @@ class BrowserYouTubeScanner:
                         dirs.append(sub)
         return dirs
 
-    def _scan_bookmarks_file(self, bm_path: Path, out: Dict[str, Dict[str, Any]]) -> None:
+    def _scan_bookmarks_file(self, bm_path: Path, out: Dict[str, Dict[str, Any]], profile_dir: str = "") -> None:
         if not bm_path.exists():
             return
         try:
@@ -118,7 +118,7 @@ class BrowserYouTubeScanner:
             for root_node in roots.values():
                 walk(root_node)
 
-    def _scan_history_db(self, hist_path: Path, out: Dict[str, Dict[str, Any]]) -> None:
+    def _scan_history_db(self, hist_path: Path, out: Dict[str, Dict[str, Any]], profile_dir: str = "") -> None:
         if not hist_path.exists():
             return
         tmp_path = ""
@@ -156,6 +156,7 @@ class BrowserYouTubeScanner:
                             "visit_count": int(visit_count or 1),
                             "last_visit_time": int(last_visit or 0),
                             "bookmarked": False,
+                            "profile_dir": profile_dir,
                         }
                     else:
                         prev["visit_count"] += int(visit_count or 0)

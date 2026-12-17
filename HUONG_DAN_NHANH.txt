@@ -1,13 +1,12 @@
-EDDIE v26.12.17.23.01 — CAI DAT & CAP NHAT HOAN TOAN QUA GITHUB (KHONG DUNG .BAT)
-================================================================================
+EDDIE v26.12.17.23.02 — GIU DUNG PHAN MEM & TAI KHOAN DA DANG NHAP KHI MO VIDEO YOUTUBE
+========================================================================================
 
-1. PHAT HANH BAN MOI TREN GITHUB:
-   - Day ma nguon moi len kho GitHub cua ban (xoa 2 file .bat cu neu con tren kho).
-   - Tao Release moi voi the (tag) vd: v26.12.17.23.01, hoac vao tab Actions ->
-     Build EDDIE Installer & Release -> Run workflow -> nhap v26.12.17.23.01 vao release_tag.
-   - GitHub Actions tu dong bien dich va dinh kem EDDIE_Setup.exe vao muc Releases.
-
-2. CAP NHAT TRUC TIEP TRONG EDDIE:
-   - Mo EDDIE -> Cai dat -> nhap kho GitHub (dang user/repo) -> bam 'Kiem tra & Cap nhat ngay'.
-   - EDDIE tai truc tiep EDDIE_Setup.exe va chay thang bo cai dat goc (KHONG tao script trung gian,
-     KHONG mo cua so den cmd/find), tu dong dong ban cu, cai de va mo lai ban moi.
+DIEM MOI TRONG BAN 26.12.17.23.02:
+1. Sua triet de loi mo video YouTube sang cua so phan mem khac khong dang nhap tai khoan:
+   - Tu dong nhan dien chinh xac trinh duyet (Edge, Chrome, Brave, Coc Coc...) va dung ho so
+     (--profile-directory / --user-data-dir) dang dang nhap tai khoan cua phan mem YouTube
+     dang mo hoac shortcut YouTube.lnk da cai san tren may.
+   - Khi ban noi 'mo youtube' roi noi tiep 'mo video ...', EDDIE mo video ngay tren DUNG trinh duyet
+     va DUNG tai khoan da dang nhap cua ban (khong nhay sang trinh duyet khac, khong nhay chuot).
+   - Neu phan mem YouTube tren may la ung dung doc lap khong phai trinh duyet (native app),
+     EDDIE giu nguyen cua so do va thao tac phim truc tiep ben trong.

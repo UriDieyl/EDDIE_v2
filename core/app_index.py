@@ -11,10 +11,12 @@ from typing import Dict, List, Optional, Tuple
 class InstalledAppIndex:
     def __init__(self) -> None:
         self.entries: Dict[str, Tuple[str, str, str]] = {}
+        self.all_entries: List[Tuple[str, str, str]] = []
         self.refresh()
 
     def refresh(self) -> None:
         self.entries.clear()
+        self.all_entries.clear()
         self._scan_shortcuts()
         self._scan_uwp_apps()
 
@@ -25,8 +27,11 @@ class InstalledAppIndex:
         key = clean.lower()
         if any(bad in key for bad in ("uninstall", "gỡ cài đặt", "readme", "help", "documentation")):
             return
+        entry = (clean, target, kind)
+        if entry not in self.all_entries:
+            self.all_entries.append(entry)
         if overwrite or key not in self.entries:
-            self.entries[key] = (clean, target, kind)
+            self.entries[key] = entry
 
     def _scan_shortcuts(self) -> None:
         shortcut_dirs: List[Path] = []
@@ -34,6 +39,7 @@ class InstalledAppIndex:
         public_dir = os.environ.get("PUBLIC")
         appdata = os.environ.get("APPDATA")
         programdata = os.environ.get("PROGRAMDATA")
+        localappdata = os.environ.get("LOCALAPPDATA")
 
         if user_profile:
             shortcut_dirs.append(Path(user_profile) / "Desktop")
@@ -47,6 +53,8 @@ class InstalledAppIndex:
             )
         if programdata:
             shortcut_dirs.append(Path(programdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs")
+        if localappdata:
+            shortcut_dirs.append(Path(localappdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs")
 
         for folder in shortcut_dirs:
             if not folder.exists():
@@ -87,6 +95,16 @@ class InstalledAppIndex:
                         self._register(name, appid, "uwp", overwrite=False)
         except Exception:
             pass
+
+    def find_all_matches(self, query: str) -> List[Tuple[str, str, str]]:
+        """Trả về tất cả shortcut/UWP khớp tên phần mềm để đối chiếu đúng trình duyệt đang chạy."""
+        q = query.strip().strip(".,!?\"'").lower()
+        if not q:
+            return []
+        exact = [e for e in self.all_entries if e[0].lower() == q]
+        starts = [e for e in self.all_entries if e[0].lower().startswith(q) and e not in exact]
+        contains = [e for e in self.all_entries if len(q) >= 3 and q in e[0].lower() and e not in exact and e not in starts]
+        return exact + starts + contains
 
     def get_all_names(self) -> List[str]:
         return [disp for disp, _, _ in self.entries.values()]

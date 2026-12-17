@@ -3,5 +3,5 @@
 """
 
 APP_NAME = "EDDIE"
-APP_VERSION = "26.12.17.23.01"
+APP_VERSION = "26.12.17.23.02"
 DEFAULT_GITHUB_REPO = ""  # Ví dụ: "ten-github-cua-ban/eddie-assistant"

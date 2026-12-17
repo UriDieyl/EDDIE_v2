@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Version tag (e.g. v26.12.17.23.01) - leave empty for build only'
+        description: 'Version tag (e.g. v26.12.17.23.02) - leave empty for build only'
         required: false
         default: ''
 
@@ -45,7 +45,7 @@ jobs:
           INPUT_TAG: ${{ github.event.inputs.release_tag }}
           REF_NAME: ${{ github.ref_name }}
         run: |
-          $ver = "26.12.17.23.01"
+          $ver = "26.12.17.23.02"
           if ($env:INPUT_TAG) {
             $ver = $env:INPUT_TAG.TrimStart('v')
           } elseif ($env:REF_NAME -match '^v?\d+\.\d+') {
@@ -56,7 +56,7 @@ jobs:
       - name: Upload Installer Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: EDDIE-26.12.17.23.01-Installer
+          name: EDDIE-26.12.17.23.02-Installer
           path: installer_out/EDDIE_Setup.exe
 
       - name: Publish GitHub Release
