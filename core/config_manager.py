@@ -21,12 +21,17 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "recent": True,
     },
     "dashboard_layout": {
-        "right_column_width": 376,
+        "right_column_width": 360,
+        "answer_width": 360,
         "answer_height": 235,
+        "system_width": 360,
         "system_height": 148,
+        "quick_actions_width": 360,
         "quick_actions_height": 124,
+        "recent_width": 360,
         "recent_height": 124,
     },
+    "non_intrusive_background_actions": True,
     "quick_actions": [
         {"label": "Mở YouTube", "cmd": "mở youtube"},
         {"label": "Mở Notion", "cmd": "mở notion"},
@@ -63,7 +68,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "wake_silent_background": True,
     "voice_hotkey": "ctrl+alt+space",
     "toggle_hotkey": "ctrl+alt+e",
-    "speech_pause_threshold": 1.3,
+    "speech_pause_threshold": 0.85,
     "speech_phrase_limit": 25,
     "dry_run_default": False,
     "wake_words": ["eddie", "eddy", "edi", "edie", "addy", "ê đi", "ét đi", "e đi", "ế đi", "ít đi", "hey eddie", "hey eddy", "hey trợ lý"],
@@ -179,8 +184,14 @@ def get_user_data_dir() -> Path:
 def get_resource_path(relative_path: str) -> Path:
     meipass = getattr(sys, "_MEIPASS", None)
     if meipass:
-        return Path(meipass) / relative_path
-    return get_app_dir() / relative_path
+        p = Path(meipass) / relative_path
+        if p.exists():
+            return p
+    app_dir = get_app_dir()
+    internal_p = app_dir / "_internal" / relative_path
+    if internal_p.exists():
+        return internal_p
+    return app_dir / relative_path
 
 
 class ConfigManager:

@@ -6,6 +6,8 @@ Hỗ trợ:
 """
 
 from datetime import datetime
+import ctypes
+from ctypes import wintypes
 import json
 import os
 import threading
@@ -35,11 +37,54 @@ from core.brain import AssistantBrain
 from core.config_manager import ConfigManager, get_resource_path
 from core.history_manager import HistoryManager
 from core.startup_manager import is_startup_enabled, set_startup_enabled
+from core.memory_optimizer import apply_webview2_memory_flags, trim_process_memory
 from core.system_monitor import SystemHardwareMonitor
 from core.updater import GitHubUpdater
 from core.version import APP_VERSION
 from core.voice import AVAILABLE_TTS_VOICES, VoiceEngine
 from locales import tr
+
+
+
+class _RECT(ctypes.Structure):
+    _fields_ = [
+        ("left", ctypes.c_long),
+        ("top", ctypes.c_long),
+        ("right", ctypes.c_long),
+        ("bottom", ctypes.c_long),
+    ]
+
+
+class _MONITORINFO(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("rcMonitor", _RECT),
+        ("rcWork", _RECT),
+        ("dwFlags", wintypes.DWORD),
+    ]
+
+
+def get_monitor_work_area_for_hwnd(hwnd: int) -> Optional[tuple[int, int, int, int]]:
+    if os.name != "nt":
+        return None
+    try:
+        user32 = ctypes.windll.user32
+        MONITOR_DEFAULTTONEAREST = 2
+        if hwnd:
+            hmon = user32.MonitorFromWindow(int(hwnd), MONITOR_DEFAULTTONEAREST)
+            if hmon:
+                mi = _MONITORINFO()
+                mi.cbSize = ctypes.sizeof(_MONITORINFO)
+                if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                    r = mi.rcWork
+                    return (int(r.left), int(r.top), int(r.right - r.left), int(r.bottom - r.top))
+        SPI_GETWORKAREA = 0x0030
+        rect = _RECT()
+        if user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(rect), 0):
+            return (int(rect.left), int(rect.top), int(rect.right - rect.left), int(rect.bottom - rect.top))
+    except Exception:
+        pass
+    return None
 
 
 def create_tray_icon_image() -> Image.Image:
@@ -84,6 +129,8 @@ class EddieWebBridge:
         self._busy = False
         self._is_hidden = False
         self._is_maximized = False
+        self._normal_rect: Optional[tuple[int, int, int, int]] = None
+        self._hwnd: int = 0
         self._stop_metrics = threading.Event()
         self._hw_monitor = SystemHardwareMonitor()
         self._mic_calibrated_label = "Mic: Siêu nhạy"
@@ -102,6 +149,37 @@ class EddieWebBridge:
     # ------------------------------------------------------------------
     def _attach_window(self, window: Any) -> None:
         self._window = window
+
+    def _resolve_own_hwnd(self) -> int:
+        if os.name != "nt":
+            return 0
+        user32 = ctypes.windll.user32
+        if self._hwnd and user32.IsWindow(self._hwnd):
+            return self._hwnd
+        title = f"EDDIE — v{APP_VERSION}"
+        hwnd = int(user32.FindWindowW(None, title) or 0)
+        if not hwnd:
+            own_pid = os.getpid()
+            found = [0]
+            WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+            def _cb(h: int, _lp: int) -> bool:
+                if not user32.IsWindowVisible(h):
+                    return True
+                pid = ctypes.c_ulong()
+                user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+                if pid.value == own_pid and user32.GetWindowTextLengthW(h) > 0:
+                    found[0] = int(h)
+                    return False
+                return True
+
+            try:
+                user32.EnumWindows(WNDENUMPROC(_cb), 0)
+            except Exception:
+                pass
+            hwnd = found[0]
+        self._hwnd = hwnd
+        return hwnd
 
     def _eval_js(self, js_code: str) -> None:
         if self._window is None:
@@ -213,6 +291,7 @@ class EddieWebBridge:
         self._prewarm_tts_cache()
         ok, _ = self._voice.calibrate_noise(duration=0.4)
         self._mic_calibrated_label = "Mic: Đã lọc ồn" if ok else "Mic: Chưa mở"
+        trim_process_memory(include_gc=True)
         if self._config.get("auto_check_update", True) and self._config.get("github_repo", "").strip():
             time.sleep(1.5)
             updater = GitHubUpdater(self._config.get("github_repo", ""), APP_VERSION)
@@ -222,13 +301,23 @@ class EddieWebBridge:
                 self._notify_tray("EDDIE — Có bản cập nhật mới", f"Phiên bản {info.get('latest_version')} đã sẵn sàng!")
 
     def _metrics_loop(self) -> None:
+        tick = 0
         while not self._stop_metrics.is_set():
+            if self._is_hidden:
+                if tick % 12 == 0:
+                    trim_process_memory(include_gc=True)
+                tick += 1
+                self._stop_metrics.wait(5.0)
+                continue
             try:
                 snap = self._hw_monitor.get_snapshot(quick=False)
                 self._push_metrics(snap)
             except Exception:
                 pass
-            self._stop_metrics.wait(2.5)
+            tick += 1
+            if tick % 20 == 0:
+                trim_process_memory(include_gc=False)
+            self._stop_metrics.wait(3.0)
 
     def _start_wake_word(self) -> None:
         self._voice.start_wake_word(
@@ -292,6 +381,7 @@ class EddieWebBridge:
             self._window.show()
             self._window.restore()
             self._is_hidden = False
+            self._eval_js("window.eddieOnVisibility && window.eddieOnVisibility(true)")
         except Exception:
             pass
 
@@ -386,7 +476,7 @@ class EddieWebBridge:
             self._notify_tray("EDDIE", "Đang nghe lệnh giọng nói...")
 
         stt_mode = self._config.get("stt_language", "bilingual")
-        pause_sec = float(self._config.get("speech_pause_threshold", 1.3))
+        pause_sec = float(self._config.get("speech_pause_threshold", 0.85))
         phrase_lim = float(self._config.get("speech_phrase_limit", 25))
 
         def worker() -> None:
@@ -455,10 +545,14 @@ class EddieWebBridge:
             return dict(self._config.get("dashboard_layout", {}))
         cur = dict(self._config.get("dashboard_layout", {}))
         bounds = {
-            "right_column_width": (260, 660),
+            "right_column_width": (240, 680),
+            "answer_width": (240, 680),
             "answer_height": (130, 560),
+            "system_width": (240, 680),
             "system_height": (115, 340),
+            "quick_actions_width": (220, 680),
             "quick_actions_height": (90, 280),
+            "recent_width": (220, 680),
             "recent_height": (90, 280),
         }
         for key, (lo, hi) in bounds.items():
@@ -475,23 +569,51 @@ class EddieWebBridge:
             self._window.minimize()
 
     def window_toggle_maximize(self) -> None:
+        """Phóng to vừa khít vùng làm việc (rcWork) — KHÔNG BAO GIỜ che mất thanh Windows Taskbar."""
         if self._window is None:
             return
         try:
+            hwnd = self._resolve_own_hwnd()
+            SWP_NOZORDER = 0x0004
+            SWP_SHOWWINDOW = 0x0040
+
             if self._is_maximized:
-                self._window.restore()
+                if os.name == "nt" and hwnd and self._normal_rect:
+                    x, y, w, h = self._normal_rect
+                    ctypes.windll.user32.SetWindowPos(hwnd, 0, x, y, w, h, SWP_NOZORDER | SWP_SHOWWINDOW)
+                else:
+                    self._window.restore()
                 self._is_maximized = False
-            else:
-                self._window.maximize()
-                self._is_maximized = True
+                return
+
+            if os.name == "nt" and hwnd:
+                rect = _RECT()
+                if ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                    self._normal_rect = (
+                        int(rect.left),
+                        int(rect.top),
+                        max(960, int(rect.right - rect.left)),
+                        max(620, int(rect.bottom - rect.top)),
+                    )
+                work = get_monitor_work_area_for_hwnd(hwnd)
+                if work is not None:
+                    wx, wy, ww, wh = work
+                    ctypes.windll.user32.SetWindowPos(hwnd, 0, wx, wy, ww, wh, SWP_NOZORDER | SWP_SHOWWINDOW)
+                    self._is_maximized = True
+                    return
+
+            self._window.maximize()
+            self._is_maximized = True
         except Exception:
             pass
 
     def window_hide_to_tray(self) -> None:
         if self._tray_icon is not None and self._window is not None:
             try:
+                self._eval_js("window.eddieOnVisibility && window.eddieOnVisibility(false)")
                 self._window.hide()
                 self._is_hidden = True
+                threading.Timer(0.4, trim_process_memory).start()
                 hk = self._config.get("voice_hotkey", "ctrl+alt+space")
                 self._notify_tray("EDDIE", f"Đang chạy ngầm. Nói 'EDDIE, <lệnh>' hoặc bấm {hk}.")
                 return
@@ -705,6 +827,8 @@ def run_web_app(
     """Khởi chạy cửa sổ Desktop hiện đại bằng PyWebView. Trả về False nếu máy chưa cài pywebview."""
     if webview is None:
         return False
+
+    apply_webview2_memory_flags()
 
     index_html = get_resource_path("ui/web/index.html")
     if not index_html.exists():

@@ -1,4 +1,4 @@
-"""Hệ thống kiểm tra và cập nhật trực tiếp từ GitHub Releases ổn định (không xung đột khóa file)."""
+"""Hệ thống kiểm tra và cập nhật trực tiếp từ GitHub Releases ổn định (sạch biến môi trường PyInstaller)."""
 
 import json
 import os
@@ -15,6 +15,35 @@ from core.version import APP_VERSION
 
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 DETACHED_PROCESS = getattr(subprocess, "DETACHED_PROCESS", 0)
+
+PYI_ENV_KEYS_TO_STRIP = (
+    "_PYI_APPLICATION_HOME_DIR",
+    "_PYI_ARCHIVE_FILE",
+    "_PYI_PARENT_PROCESS_LEVEL",
+    "_PYI_SPLASH_IPC",
+    "_MEIPASS2",
+    "TCL_LIBRARY",
+    "TK_LIBRARY",
+    "PYTHONHOME",
+    "PYTHONPATH",
+)
+
+
+def make_clean_subprocess_env(base_env: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    """Tạo bản sao biến môi trường đã loại bỏ hoàn toàn các biến tạm _PYI_* / _MEI* của PyInstaller.
+    Tránh lỗi 'Failed to load Python DLL ...\\_MEI...\\python311.dll' khi bản mới khởi chạy sau khi bản cũ thoát.
+    """
+    env = dict(os.environ if base_env is None else base_env)
+    for key in list(env.keys()):
+        ku = key.upper()
+        if ku in PYI_ENV_KEYS_TO_STRIP or ku.startswith("_PYI_") or ku.startswith("_MEI"):
+            env.pop(key, None)
+
+    for path_key in ("PATH", "Path"):
+        if path_key in env and env[path_key]:
+            parts = [p for p in env[path_key].split(os.pathsep) if "_mei" not in p.lower()]
+            env[path_key] = os.pathsep.join(parts)
+    return env
 
 
 def parse_version_tuple(ver_str: str) -> Tuple[int, ...]:
@@ -40,9 +69,9 @@ def build_windows_update_batch(
     log_file: Path,
 ) -> str:
     """Tạo script .bat cập nhật an toàn:
-    1. Chờ EDDIEAssistant.exe thoát hoàn toàn (tránh lỗi khóa file khi ghi đè).
-    2. Chạy bộ cài đặt (hiện thanh tiến trình /SILENT) hoặc chép đè file .exe có thử lại.
-    3. Tự khởi động lại phiên bản EDDIE mới sau khi cài xong.
+    1. Xóa sạch biến môi trường tạm _PYI_*/_MEI* kế thừa từ tiến trình cũ.
+    2. Chờ EDDIEAssistant.exe cũ thoát hoàn toàn.
+    3. Chạy bộ cài đặt (/SILENT) hoặc chép đè .exe và mở lại bản mới qua explorer.exe (môi trường sạch).
     """
     exe_name = current_exe.name if current_exe else "EDDIEAssistant.exe"
     cur_dir = str(current_exe.parent) if current_exe else ""
@@ -54,7 +83,16 @@ def build_windows_update_batch(
         "@echo off",
         "chcp 65001 >nul",
         "setlocal enabledelayedexpansion",
-        # Chờ tiến trình EDDIE hiện tại thoát hoàn toàn (tối đa 5 giây, sau đó đóng cưỡng bức)
+        # Xóa sạch toàn bộ biến môi trường PyInstaller cũ tránh lỗi LoadLibrary _MEI
+        'set "_PYI_APPLICATION_HOME_DIR="',
+        'set "_PYI_ARCHIVE_FILE="',
+        'set "_PYI_PARENT_PROCESS_LEVEL="',
+        'set "_PYI_SPLASH_IPC="',
+        'set "_MEIPASS2="',
+        'set "TCL_LIBRARY="',
+        'set "TK_LIBRARY="',
+        'set "PYTHONHOME="',
+        'set "PYTHONPATH="',
         "set /a tries=0",
         ":wait_exit",
         f'tasklist /FI "IMAGENAME eq {exe_name}" 2>nul | find /I "{exe_name}" >nul',
@@ -77,7 +115,6 @@ def build_windows_update_batch(
             [
                 f'start "" /wait "{dest_file}" /SILENT /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS /NORESTART /LOG="{log_file}"{dir_arg}',
                 "timeout /t 1 /nobreak >nul",
-                # Nếu bộ cài đặt chưa tự mở lại EDDIE thì tự tìm bản mới nhất để mở
                 f'tasklist /FI "IMAGENAME eq {exe_name}" 2>nul | find /I "{exe_name}" >nul',
                 "if not errorlevel 1 goto cleanup",
             ]
@@ -94,7 +131,7 @@ def build_windows_update_batch(
             ]
         )
         for cand in candidates:
-            lines.append(f'if exist "{cand}" ( start "" "{cand}" & goto cleanup )')
+            lines.append(f'if exist "{cand}" ( explorer.exe "{cand}" & goto cleanup )')
     else:
         target_exe = str(current_exe) if current_exe else ""
         lines.extend(
@@ -109,7 +146,7 @@ def build_windows_update_batch(
                 "  goto retry_copy",
                 ")",
                 ":launch_direct",
-                f'if exist "{target_exe}" start "" "{target_exe}"',
+                f'if exist "{target_exe}" explorer.exe "{target_exe}"',
             ]
         )
 
@@ -183,18 +220,7 @@ class GitHubUpdater:
                 exe_url = dl
                 exe_name = name
 
-        # Nếu đang chạy bản portable (không có unins000.exe cạnh file .exe) và Release có file EDDIEAssistant.exe rời,
-        # ưu tiên chép đè trực tiếp file .exe đó để tránh cài ra thư mục khác!
-        prefer_direct_exe = False
-        if getattr(sys, "frozen", False):
-            cur_dir = Path(sys.executable).resolve().parent
-            has_uninstaller = any((cur_dir / u).exists() for u in ("unins000.exe", "unins001.exe"))
-            if not has_uninstaller and exe_url:
-                prefer_direct_exe = True
-
-        if prefer_direct_exe:
-            chosen_url, chosen_name, is_installer = exe_url, exe_name, False
-        elif installer_url:
+        if installer_url:
             chosen_url, chosen_name, is_installer = installer_url, installer_name, True
         else:
             chosen_url, chosen_name, is_installer = exe_url, exe_name, False
@@ -272,6 +298,7 @@ class GitHubUpdater:
 
             subprocess.Popen(
                 ["cmd.exe", "/c", str(bat_path)],
+                env=make_clean_subprocess_env(),
                 creationflags=CREATE_NO_WINDOW | DETACHED_PROCESS,
                 close_fds=True,
             )

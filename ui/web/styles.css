@@ -719,21 +719,20 @@ html, body {
   flex-direction: column;
 }
 
-/* ===== PAGE 1: DASHBOARD (CENTRAL AI ORB + RIGHT ANSWER & RECENT COLUMN) ===== */
+/* ===== PAGE 1: DASHBOARD (ALWAYS-CENTERED AI ORB & COMMAND BAR + RIGHT INDEPENDENTLY-RESIZABLE PANELS) ===== */
 #page-dashboard {
-  flex-direction: row;
-  align-items: stretch;
+  position: relative;
+  flex-direction: column;
+  align-items: center;
   justify-content: space-between;
-  padding: 18px 20px 16px 22px;
-  gap: 18px;
+  padding: 18px 22px 16px 22px;
   overflow: hidden;
 }
 
 .dash-main-stage {
   position: relative;
   z-index: 5;
-  flex: 1;
-  min-width: 0;
+  width: 100%;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -741,55 +740,23 @@ html, body {
   justify-content: space-between;
 }
 
-/* Horizontal Drag Splitter on Left Edge of Right Column */
-.col-resize-handle {
-  position: relative;
-  z-index: 12;
-  width: 8px;
-  margin: 0 -5px;
-  cursor: col-resize;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.col-resize-handle::after {
-  content: "";
-  width: 2px;
-  height: 54px;
-  border-radius: 99px;
-  background: rgba(56, 189, 248, 0.35);
-  transition: all 0.16s ease;
-}
-
-.col-resize-handle:hover::after,
-.col-resize-handle.dragging::after {
-  width: 3px;
-  height: 110px;
-  background: linear-gradient(180deg, #22d3ee, #8b5cf6);
-  box-shadow: 0 0 14px rgba(34, 211, 238, 0.85);
-}
-
-.col-resize-handle.hidden-panel {
-  display: none !important;
-}
-
-/* Right Column: Dynamically Toggleable & Resizable Dashboard Panels */
+/* Right Floating Overlay Column: Does NOT push AI Orb or Command Bar off-center! */
 .dash-right-column {
-  position: relative;
-  z-index: 8;
-  width: 376px;
-  min-width: 260px;
-  max-width: 660px;
-  height: 100%;
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  bottom: 16px;
+  z-index: 12;
   display: flex;
   flex-direction: column;
+  align-items: flex-end;
   gap: 10px;
-  flex-shrink: 0;
+  max-width: calc(100% - 40px);
   overflow-y: auto;
-  overflow-x: hidden;
+  overflow-x: visible;
+  padding-left: 10px;
   padding-right: 2px;
+  pointer-events: none;
 }
 
 .dash-right-column::-webkit-scrollbar {
@@ -812,6 +779,38 @@ html, body {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  pointer-events: auto;
+  max-width: 100%;
+}
+
+/* Independent Horizontal Width Resize Handle on Left Edge of EACH Panel */
+.panel-resize-left {
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 9px;
+  cursor: ew-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 11;
+}
+
+.panel-resize-left::after {
+  content: "";
+  width: 3px;
+  height: 36px;
+  border-radius: 99px;
+  background: rgba(56, 189, 248, 0.28);
+  transition: all 0.16s ease;
+}
+
+.panel-resize-left:hover::after,
+.panel-resize-left.dragging::after {
+  height: 76px;
+  background: linear-gradient(180deg, #22d3ee, #a855f7);
+  box-shadow: 0 0 12px rgba(34, 211, 238, 0.85);
 }
 
 /* Bottom Vertical Resize Handle inside each Dashboard Panel */
@@ -1632,7 +1631,7 @@ html, body {
 /* Compact Recent Activity Card (Separated Bottom Card in Right Column) */
 .recent-preview-card {
   position: relative;
-  width: 100%;
+  width: 360px;
   flex-shrink: 0;
   padding: 12px 15px 15px 15px;
   border-radius: 14px;
@@ -2024,8 +2023,7 @@ html, body {
 /* Responsive refinement for smaller desktop windows */
 @media (max-width: 1080px) {
   .dash-right-column {
-    width: 285px;
-    min-width: 260px;
+    max-width: 44vw;
   }
   .command-bar {
     width: 100%;

@@ -17,13 +17,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import quote_plus
 
 import psutil
-import pyautogui
-import pyperclip
 
-try:
-    import screen_brightness_control as sbc
-except ImportError:
-    sbc = None
+SW_SHOWNOACTIVATE = 4
 
 from core.app_index import InstalledAppIndex
 from core.config_manager import ConfigManager
@@ -72,7 +67,7 @@ class ActionExecutor:
         self.yt_scanner = yt_scanner or BrowserYouTubeScanner()
         self.window_ctrl = window_ctrl or WindowController()
         self.last_active_app: str = ""
-        pyautogui.FAILSAFE = True
+        self._managed_yt_hwnd: int = 0
 
     @staticmethod
     def _launch_index_entry(entry: Tuple[str, str, str]) -> str:
@@ -98,16 +93,21 @@ class ActionExecutor:
                 return cand
         return None
 
-    def _open_url_smart(self, url: str, prefer_app_window: bool = False) -> bool:
+    def _open_url_smart(self, url: str, prefer_app_window: bool = False, background: bool = False) -> bool:
         if prefer_app_window and os.name == "nt":
             exe = self._find_chromium_exe()
             if exe:
                 try:
-                    subprocess.Popen([exe, f"--app={url}"])
+                    si = None
+                    if background and hasattr(subprocess, "STARTUPINFO"):
+                        si = subprocess.STARTUPINFO()
+                        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                        si.wShowWindow = SW_SHOWNOACTIVATE
+                    subprocess.Popen([exe, f"--app={url}"], startupinfo=si)
                     return True
                 except OSError:
                     pass
-        webbrowser.open(url)
+        webbrowser.open(url, new=2, autoraise=not background)
         return False
 
     @staticmethod
@@ -252,16 +252,16 @@ class ActionExecutor:
     #    (C) Nếu máy chưa cài app YouTube -> dự phòng mở bằng cửa sổ ứng dụng riêng (--app=) hoặc trình duyệt.
     # ------------------------------------------------------------------
     def open_youtube_search(self, query: str, auto_play: bool = True) -> str:
+        """Mở video YouTube thông minh KHÔNG LÀM NHẢY CON TRỎ CHUỘT và KHÔNG GIÁN ĐOẠN công việc hiện tại."""
         clean = query.strip().strip(".,!?\"'")
         prefer_installed = bool(self.config.get("prefer_installed_apps", self.config.get("youtube_prefer_installed_app", True)))
         reuse_open = bool(self.config.get("reuse_open_app_windows", True))
         prefer_app_win = bool(self.config.get("youtube_open_in_app_window", True))
+        non_intrusive = bool(self.config.get("non_intrusive_background_actions", True))
 
-        # Trường hợp chỉ mở YouTube không kèm tên video
         if not clean or clean.lower() in {"video", "clip", "1 video", "một video"}:
             return self.open_app("youtube")
 
-        # Bước 1: Quét lịch sử xem & danh sách phát cục bộ để biết tên & link video hay bật nhất
         matched_title = clean
         matched_url: Optional[str] = None
         history_note = ""
@@ -277,61 +277,38 @@ class ActionExecutor:
                     else " (khớp danh sách đã lưu)"
                 )
 
-        # Bước 2: Nếu cửa sổ YouTube ĐANG MỞ sẵn -> thao tác TRỰC TIẾP trên cửa sổ đó (KHÔNG mở cửa sổ mới!)
-        if reuse_open:
-            open_yt = self.window_ctrl.find_window("youtube")
-            if open_yt is not None:
-                self.last_active_app = "youtube"
-                # Nếu là tab trình duyệt mà chưa có link lịch sử, thử lấy nhanh link video đầu tiên online
-                if not matched_url and self.window_ctrl.is_browser_window_title(str(open_yt.get("title", ""))):
-                    top_online = self.yt_scanner.resolve_top_youtube_online(clean)
-                    if top_online:
-                        matched_url, matched_title = top_online
+        if not matched_url and auto_play:
+            top_online = self.yt_scanner.resolve_top_youtube_online(clean)
+            if top_online is not None:
+                matched_url, matched_title = top_online
+
+        target_url = matched_url or f"https://www.youtube.com/results?search_query={quote_plus(clean)}"
+        self.last_active_app = "youtube"
+
+        open_yt = self.window_ctrl.find_window("youtube") if reuse_open else None
+        if open_yt is not None:
+            yt_title = str(open_yt.get("title", ""))
+            is_standalone_yt = not self.window_ctrl.is_browser_window_title(yt_title)
+            if is_standalone_yt and (prefer_installed or prefer_app_win):
+                self.window_ctrl.close_window_gracefully(int(open_yt["hwnd"]))
+                time.sleep(0.12)
+                self._open_url_smart(target_url, prefer_app_window=True, background=non_intrusive)
+                return f'Đã phát ngay video "{matched_title}" trong cửa sổ YouTube riêng (giữ nguyên vị trí chuột){history_note}.'
+
+            if not non_intrusive and self.window_ctrl.is_browser_window_title(yt_title):
                 msg = self.window_ctrl.interact_youtube_window(
                     open_yt,
                     search_text=matched_title,
-                    exact_url=matched_url,
-                    auto_play_first=auto_play,
+                    exact_url=target_url,
+                    auto_play_first=False,
+                    restore_user_focus=True,
                 )
                 return f"{msg}{history_note}"
 
-        # Bước 3: YouTube chưa mở -> Ưu tiên mở bằng PHẦN MỀM / SHORTCUT YouTube đã cài trên máy!
-        if prefer_installed:
-            yt_shortcut = self.app_index.find_best_match("youtube", fuzzy_cutoff=0.9)
-            if yt_shortcut is not None:
-                try:
-                    self._launch_index_entry(yt_shortcut)
-                    self.last_active_app = "youtube"
-                    yt_win = self.window_ctrl.wait_for_window("youtube", timeout_sec=6.0)
-                    if yt_win is not None:
-                        time.sleep(1.2)  # Đợi giao diện app YouTube tải thanh tìm kiếm
-                        msg = self.window_ctrl.interact_youtube_window(
-                            yt_win,
-                            search_text=matched_title,
-                            exact_url=matched_url,
-                            auto_play_first=auto_play,
-                        )
-                        return f"Đã mở phần mềm {yt_shortcut[0]} trên máy. {msg}{history_note}"
-                except OSError:
-                    pass
-
-        # Bước 4: Dự phòng nếu máy chưa cài phần mềm YouTube -> mở link video trực tiếp
+        self._open_url_smart(target_url, prefer_app_window=(prefer_installed or prefer_app_win), background=non_intrusive)
         if matched_url:
-            self.last_active_app = "youtube"
-            self._open_url_smart(matched_url, prefer_app_window=prefer_app_win)
-            return f'Đã mở ngay video từ lịch sử xem: "{matched_title}"{history_note}.'
-
-        top_online = self.yt_scanner.resolve_top_youtube_online(clean)
-        if top_online is not None:
-            vid_url, vid_title = top_online
-            self.last_active_app = "youtube"
-            self._open_url_smart(vid_url, prefer_app_window=prefer_app_win)
-            return f'Chưa thấy phần mềm YouTube cài sẵn, đã mở video: "{vid_title}".'
-
-        url = f"https://www.youtube.com/results?search_query={quote_plus(clean)}"
-        self.last_active_app = "youtube"
-        self._open_url_smart(url, prefer_app_window=prefer_app_win)
-        return f'Đã mở YouTube và tìm kiếm: "{clean}".'
+            return f'Đã phát ngay video "{matched_title}" trên YouTube (không làm gián đoạn con trỏ chuột){history_note}.'
+        return f'Đã mở tìm kiếm YouTube cho "{clean}" (giữ nguyên con trỏ chuột).'
 
     # ------------------------------------------------------------------
     # 3. Tương tác với các phần mềm đang mở trên máy tính
@@ -567,7 +544,9 @@ class ActionExecutor:
             return f"Lỗi khi điều chỉnh âm lượng: {exc}"
 
     def set_brightness(self, level: int) -> str:
-        if sbc is None:
+        try:
+            import screen_brightness_control as sbc
+        except ImportError:
             return "Lỗi: Chưa cài thư viện 'screen-brightness-control'."
         try:
             clamped = max(0, min(100, int(level)))
@@ -611,6 +590,83 @@ class ActionExecutor:
         except Exception as exc:
             return f"Lỗi khi khóa màn hình: {exc}"
 
+    def shutdown_pc(self, delay_sec: int = 5, dry_run: bool = False) -> str:
+        sec = max(0, min(86400, int(delay_sec)))
+        if dry_run:
+            return f"[Chạy thử] Sẽ tắt máy tính Windows sau {sec} giây."
+        if os.name != "nt":
+            return "Tính năng tắt máy tính chỉ hỗ trợ trên Windows."
+        try:
+            subprocess.run(
+                ["shutdown", "/s", "/t", str(sec)],
+                capture_output=True,
+                text=True,
+                timeout=8,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if sec == 0:
+                return "Đang tắt máy tính ngay lập tức."
+            return f"Sẽ tắt máy tính sau {sec} giây. Nói 'hủy tắt máy' nếu bạn đổi ý."
+        except Exception as exc:
+            return f"Lỗi khi thực hiện tắt máy tính: {exc}"
+
+    def sleep_pc(self, dry_run: bool = False) -> str:
+        if dry_run:
+            return "[Chạy thử] Sẽ đưa máy tính vào chế độ ngủ (Sleep)."
+        if os.name != "nt":
+            return "Tính năng ngủ máy tính chỉ hỗ trợ trên Windows."
+        try:
+            ok = ctypes.windll.powrprof.SetSuspendState(0, 1, 0)
+            if ok:
+                return "Đã đưa máy tính vào chế độ ngủ (Sleep)."
+        except Exception:
+            pass
+        try:
+            subprocess.Popen(
+                ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            return "Đã gửi lệnh đưa máy tính vào chế độ ngủ (Sleep)."
+        except Exception as exc:
+            return f"Lỗi khi đưa máy tính vào chế độ ngủ: {exc}"
+
+    def restart_pc(self, delay_sec: int = 5, dry_run: bool = False) -> str:
+        sec = max(0, min(86400, int(delay_sec)))
+        if dry_run:
+            return f"[Chạy thử] Sẽ khởi động lại máy tính sau {sec} giây."
+        if os.name != "nt":
+            return "Tính năng khởi động lại chỉ hỗ trợ trên Windows."
+        try:
+            subprocess.run(
+                ["shutdown", "/r", "/t", str(sec)],
+                capture_output=True,
+                text=True,
+                timeout=8,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            return f"Sẽ khởi động lại máy tính sau {sec} giây. Nói 'hủy tắt máy' để dừng."
+        except Exception as exc:
+            return f"Lỗi khi khởi động lại máy tính: {exc}"
+
+    def cancel_shutdown(self, dry_run: bool = False) -> str:
+        if dry_run:
+            return "[Chạy thử] Sẽ hủy lệnh tắt máy đang chờ."
+        if os.name != "nt":
+            return "Chỉ hỗ trợ trên Windows."
+        try:
+            proc = subprocess.run(
+                ["shutdown", "/a"],
+                capture_output=True,
+                text=True,
+                timeout=8,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if proc.returncode == 0:
+                return "Đã hủy lệnh tắt máy / khởi động lại thành công."
+            return "Hiện không có lệnh tắt máy nào đang đếm ngược."
+        except Exception as exc:
+            return f"Lỗi khi hủy lệnh tắt máy: {exc}"
+
     def ui_type(self, text: str, delay_sec: float = 0.6) -> str:
         try:
             time.sleep(delay_sec)
@@ -624,6 +680,7 @@ class ActionExecutor:
         if not cleaned:
             return "Lỗi: Chưa chỉ định tổ hợp phím."
         try:
+            import pyautogui
             time.sleep(delay_sec)
             pyautogui.hotkey(*cleaned)
             return f"Đã bấm tổ hợp phím: {' + '.join(cleaned)}"
@@ -632,6 +689,7 @@ class ActionExecutor:
 
     def ui_click(self, x: int, y: int, clicks: int = 1) -> str:
         try:
+            import pyautogui
             pyautogui.click(x=int(x), y=int(y), clicks=int(clicks))
             return f"Đã click ({clicks} lần) tại tọa độ ({x}, {y})."
         except Exception as exc:

@@ -4,7 +4,7 @@
  */
 
 const state = {
-  version: "26.12.17.19.01",
+  version: "26.12.17.22.01",
   lang: "vi",
   activePage: "dashboard",
   sidebarCollapsed: false,
@@ -51,12 +51,16 @@ class HolographicOrbRenderer {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d");
     this.t = 0;
+    this.isVisible = true;
+    this._lastFrameTs = 0;
+    this._rafId = null;
     this.particles = [];
     this.globeDots = [];
     this._initGeometry();
     this.resize();
     window.addEventListener("resize", () => this.resize());
-    this._loop();
+    document.addEventListener('visibilitychange', () => this.setVisible(!document.hidden));
+    this._rafId = requestAnimationFrame((ts) => this._loop(ts));
   }
 
   _initGeometry() {
@@ -90,12 +94,23 @@ class HolographicOrbRenderer {
   resize() {
     const parent = this.canvas.parentElement;
     if (!parent) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = 1;
     this.w = Math.max(320, parent.clientWidth);
     this.h = Math.max(320, parent.clientHeight);
     this.canvas.width = Math.floor(this.w * dpr);
     this.canvas.height = Math.floor(this.h * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  setVisible(visible) {
+    this.isVisible = Boolean(visible);
+    if (this.isVisible && !this._rafId) {
+      this._lastFrameTs = 0;
+      this._rafId = requestAnimationFrame((ts) => this._loop(ts));
+    } else if (!this.isVisible && this._rafId) {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
   }
 
   _drawEnergyRibbons(ctx, cx, cy, w, h, t) {
@@ -324,16 +339,23 @@ class HolographicOrbRenderer {
     ctx.restore();
   }
 
-  _loop() {
-    this.t += 0.016;
+  _loop(ts = 0) {
+    if (!this.isVisible || document.hidden) {
+      this._rafId = null;
+      return;
+    }
+    this._rafId = requestAnimationFrame((nextTs) => this._loop(nextTs));
+    if (ts && this._lastFrameTs && (ts - this._lastFrameTs) < 34) {
+      return;
+    }
+    this._lastFrameTs = ts;
+    this.t += 0.032;
+
     if (state.activePage === "dashboard" && this.w > 0 && this.h > 0) {
       const ctx = this.ctx;
       ctx.clearRect(0, 0, this.w, this.h);
-      const stageEl = document.getElementById("dash-main-stage");
-      const stageW = stageEl && stageEl.clientWidth > 200 ? stageEl.clientWidth : this.w * 0.65;
-      const stageLeft = stageEl ? stageEl.offsetLeft : 0;
-      const cx = stageLeft + stageW * 0.5;
-      const orbR = Math.min(stageW, this.h) * 0.175;
+      const cx = this.w * 0.5;
+      const orbR = Math.min(this.w, this.h) * 0.165;
       const cy = this.h * 0.46;
       const pedestalY = cy + orbR * 1.42;
       const boost = state.mode === "listening" || state.mode === "processing" ? 1 : 0;
@@ -343,7 +365,6 @@ class HolographicOrbRenderer {
       this._drawPedestal(ctx, cx, pedestalY, orbR, this.t, boost);
       this._drawOrb(ctx, cx, cy, orbR, this.t, state.mode);
     }
-    requestAnimationFrame(() => this._loop());
   }
 }
 
@@ -530,6 +551,10 @@ window.eddieOnMessage = function (msg) {
   if (msg.history_recent) {
     renderRecentPreview(msg.history_recent);
   }
+};
+
+window.eddieOnVisibility = function (visible) {
+  if (orbRenderer) orbRenderer.setVisible(Boolean(visible));
 };
 
 window.eddieOnUpdateBadge = function (hasUpdate) {
@@ -935,10 +960,14 @@ async function refreshTasksView(selectedHwnd = null) {
 
 const DEFAULT_DASH_PANELS = { answer: true, system: true, quick_actions: true, recent: true };
 const DEFAULT_DASH_LAYOUT = {
-  right_column_width: 376,
+  right_column_width: 360,
+  answer_width: 360,
   answer_height: 235,
+  system_width: 360,
   system_height: 148,
+  quick_actions_width: 360,
   quick_actions_height: 124,
+  recent_width: 360,
   recent_height: 124,
 };
 
@@ -947,7 +976,16 @@ function getEffectivePanels(cfg) {
 }
 
 function getEffectiveLayout(cfg) {
-  return { ...DEFAULT_DASH_LAYOUT, ...((cfg && cfg.dashboard_layout) || {}) };
+  const raw = (cfg && cfg.dashboard_layout) || {};
+  const fallbackW = Number(raw.right_column_width || DEFAULT_DASH_LAYOUT.right_column_width);
+  return {
+    ...DEFAULT_DASH_LAYOUT,
+    answer_width: fallbackW,
+    system_width: fallbackW,
+    quick_actions_width: fallbackW,
+    recent_width: fallbackW,
+    ...raw,
+  };
 }
 
 function renderQuickActionsCard(cfg) {
@@ -983,11 +1021,11 @@ function applyDashboardPanelsAndLayout(cfg) {
     quick_actions: document.getElementById("quick-actions-card"),
     recent: document.getElementById("recent-activity-card"),
   };
-  const heightKeys = {
-    answer: "answer_height",
-    system: "system_height",
-    quick_actions: "quick_actions_height",
-    recent: "recent_height",
+  const dimKeys = {
+    answer: { w: "answer_width", h: "answer_height" },
+    system: { w: "system_width", h: "system_height" },
+    quick_actions: { w: "quick_actions_width", h: "quick_actions_height" },
+    recent: { w: "recent_width", h: "recent_height" },
   };
 
   let visibleCount = 0;
@@ -997,36 +1035,33 @@ function applyDashboardPanelsAndLayout(cfg) {
     el.classList.toggle("hidden-panel", !isShown);
     if (isShown) {
       visibleCount += 1;
-      const h = Number(layout[heightKeys[k]] || DEFAULT_DASH_LAYOUT[heightKeys[k]]);
+      const w = Number(layout[dimKeys[k].w] || DEFAULT_DASH_LAYOUT[dimKeys[k].w]);
+      const h = Number(layout[dimKeys[k].h] || DEFAULT_DASH_LAYOUT[dimKeys[k].h]);
+      el.style.width = `${w}px`;
       el.style.height = `${h}px`;
     }
   });
 
   const rightCol = document.getElementById("dash-right-column");
-  const colResizer = document.getElementById("col-resize-handle");
-  const anyVisible = visibleCount > 0;
   if (rightCol) {
-    rightCol.classList.toggle("hidden-panel", !anyVisible);
-    if (anyVisible) {
-      rightCol.style.width = `${layout.right_column_width}px`;
-    }
-  }
-  if (colResizer) {
-    colResizer.classList.toggle("hidden-panel", !anyVisible);
+    rightCol.classList.toggle("hidden-panel", visibleCount === 0);
   }
 
   renderQuickActionsCard(cfg);
   if (orbRenderer) {
-    setTimeout(() => orbRenderer.resize(), 40);
+    setTimeout(() => orbRenderer.resize(), 30);
   }
 }
 
 function syncLayoutSlidersUI(layout) {
   const pairs = [
-    ["set-col-width", "val-col-width", layout.right_column_width],
+    ["set-w-answer", "val-w-answer", layout.answer_width],
     ["set-h-answer", "val-h-answer", layout.answer_height],
+    ["set-w-system", "val-w-system", layout.system_width],
     ["set-h-system", "val-h-system", layout.system_height],
+    ["set-w-quick", "val-w-quick", layout.quick_actions_width],
     ["set-h-quick", "val-h-quick", layout.quick_actions_height],
+    ["set-w-recent", "val-w-recent", layout.recent_width],
     ["set-h-recent", "val-h-recent", layout.recent_height],
   ];
   pairs.forEach(([inputId, badgeId, val]) => {
@@ -1038,30 +1073,38 @@ function syncLayoutSlidersUI(layout) {
 }
 
 function initDashboardDragResizers() {
-  // 1. Horizontal resize handle for Right Column Width
-  const colHandle = document.getElementById("col-resize-handle");
-  const rightCol = document.getElementById("dash-right-column");
-  if (colHandle && rightCol) {
-    colHandle.addEventListener("mousedown", (e) => {
+  const widthSpec = {
+    answer: { field: "answer_width", min: 240, max: 660 },
+    system: { field: "system_width", min: 240, max: 660 },
+    quick_actions: { field: "quick_actions_width", min: 220, max: 660 },
+    recent: { field: "recent_width", min: 220, max: 660 },
+  };
+
+  document.querySelectorAll(".panel-resize-left").forEach((handle) => {
+    handle.addEventListener("mousedown", (e) => {
       e.preventDefault();
+      const pKey = handle.dataset.resizeWidthPanel;
+      const spec = widthSpec[pKey];
+      const panelEl = handle.closest(".dash-panel");
+      if (!spec || !panelEl) return;
+
       const startX = e.clientX;
-      const startW = rightCol.getBoundingClientRect().width;
-      colHandle.classList.add("dragging");
-      document.body.style.cursor = "col-resize";
+      const startW = panelEl.getBoundingClientRect().width;
+      handle.classList.add("dragging");
+      document.body.style.cursor = "ew-resize";
 
       const onMove = (ev) => {
         const dx = startX - ev.clientX;
-        const newW = Math.max(260, Math.min(640, Math.round(startW + dx)));
-        rightCol.style.width = `${newW}px`;
+        const newW = Math.max(spec.min, Math.min(spec.max, Math.round(startW + dx)));
+        panelEl.style.width = `${newW}px`;
         if (!state.config.dashboard_layout) state.config.dashboard_layout = { ...DEFAULT_DASH_LAYOUT };
-        state.config.dashboard_layout.right_column_width = newW;
-        if (orbRenderer) orbRenderer.resize();
+        state.config.dashboard_layout[spec.field] = newW;
       };
 
       const onUp = () => {
         window.removeEventListener("mousemove", onMove);
         window.removeEventListener("mouseup", onUp);
-        colHandle.classList.remove("dragging");
+        handle.classList.remove("dragging");
         document.body.style.cursor = "";
         if (api() && state.config.dashboard_layout) {
           api().save_dashboard_layout(state.config.dashboard_layout);
@@ -1071,10 +1114,9 @@ function initDashboardDragResizers() {
       window.addEventListener("mousemove", onMove);
       window.addEventListener("mouseup", onUp);
     });
-  }
+  });
 
-  // 2. Vertical resize handles on each individual Dashboard Panel
-  const keyToField = {
+  const heightSpec = {
     answer: { field: "answer_height", min: 130, max: 540 },
     system: { field: "system_height", min: 115, max: 320 },
     quick_actions: { field: "quick_actions_height", min: 90, max: 260 },
@@ -1085,7 +1127,7 @@ function initDashboardDragResizers() {
     handle.addEventListener("mousedown", (e) => {
       e.preventDefault();
       const pKey = handle.dataset.resizePanel;
-      const spec = keyToField[pKey];
+      const spec = heightSpec[pKey];
       const panelEl = handle.closest(".dash-panel");
       if (!spec || !panelEl) return;
 
@@ -1139,6 +1181,8 @@ function populateSettingsForm() {
   document.getElementById("set-mic-sens").value = c.mic_sensitivity || "high";
   document.getElementById("set-mic-agc").checked = Boolean(c.mic_auto_gain !== undefined ? c.mic_auto_gain : true);
   document.getElementById("set-reuse-open").checked = Boolean(c.reuse_open_app_windows);
+  const niEl = document.getElementById("set-non-intrusive");
+  if (niEl) niEl.checked = Boolean(c.non_intrusive_background_actions !== undefined ? c.non_intrusive_background_actions : true);
   document.getElementById("set-yt-history").checked = Boolean(c.allow_browser_history_scan);
   document.getElementById("set-yt-app-win").checked = Boolean(c.youtube_open_in_app_window);
   document.getElementById("set-screen-assist").checked = Boolean(c.allow_screen_analysis);
@@ -1238,10 +1282,13 @@ function bindEvents() {
 
   // Live preview sliders in Settings -> Giao diện
   const sliderBindings = [
-    ["set-col-width", "val-col-width", "right_column_width"],
+    ["set-w-answer", "val-w-answer", "answer_width"],
     ["set-h-answer", "val-h-answer", "answer_height"],
+    ["set-w-system", "val-w-system", "system_width"],
     ["set-h-system", "val-h-system", "system_height"],
+    ["set-w-quick", "val-w-quick", "quick_actions_width"],
     ["set-h-quick", "val-h-quick", "quick_actions_height"],
+    ["set-w-recent", "val-w-recent", "recent_width"],
     ["set-h-recent", "val-h-recent", "recent_height"],
   ];
   sliderBindings.forEach(([inpId, badgeId, field]) => {
@@ -1280,13 +1327,23 @@ function bindEvents() {
     applyDashboardPanelsAndLayout(state.config);
   };
   document.getElementById("btn-layout-compact").addEventListener("click", () =>
-    applyPreset({ right_column_width: 310, answer_height: 185, system_height: 132, quick_actions_height: 105, recent_height: 105 })
+    applyPreset({
+      answer_width: 300, answer_height: 185,
+      system_width: 300, system_height: 132,
+      quick_actions_width: 300, quick_actions_height: 105,
+      recent_width: 300, recent_height: 105,
+    })
   );
   document.getElementById("btn-layout-standard").addEventListener("click", () =>
     applyPreset({ ...DEFAULT_DASH_LAYOUT })
   );
   document.getElementById("btn-layout-wide").addEventListener("click", () =>
-    applyPreset({ right_column_width: 480, answer_height: 300, system_height: 168, quick_actions_height: 145, recent_height: 155 })
+    applyPreset({
+      answer_width: 460, answer_height: 300,
+      system_width: 440, system_height: 168,
+      quick_actions_width: 420, quick_actions_height: 145,
+      recent_width: 420, recent_height: 155,
+    })
   );
   document.getElementById("btn-layout-reset").addEventListener("click", () => {
     state.config.dashboard_panels = { ...DEFAULT_DASH_PANELS };
@@ -1503,11 +1560,15 @@ function bindEvents() {
         quick_actions: document.getElementById("set-panel-quick").checked,
         recent: document.getElementById("set-panel-recent").checked,
       },
+      non_intrusive_background_actions: document.getElementById("set-non-intrusive") ? document.getElementById("set-non-intrusive").checked : true,
       dashboard_layout: {
-        right_column_width: parseInt(document.getElementById("set-col-width").value, 10) || 376,
+        answer_width: parseInt(document.getElementById("set-w-answer").value, 10) || 360,
         answer_height: parseInt(document.getElementById("set-h-answer").value, 10) || 235,
+        system_width: parseInt(document.getElementById("set-w-system").value, 10) || 360,
         system_height: parseInt(document.getElementById("set-h-system").value, 10) || 148,
+        quick_actions_width: parseInt(document.getElementById("set-w-quick").value, 10) || 360,
         quick_actions_height: parseInt(document.getElementById("set-h-quick").value, 10) || 124,
+        recent_width: parseInt(document.getElementById("set-w-recent").value, 10) || 360,
         recent_height: parseInt(document.getElementById("set-h-recent").value, 10) || 124,
       },
     };
@@ -1538,7 +1599,7 @@ async function hydrateFromPython() {
   if (!api()) return;
   try {
     const boot = await api().get_initial_state();
-    state.version = boot.version || "26.12.17.19.01";
+    state.version = boot.version || "26.12.17.22.01";
     state.voices = boot.voices || [];
     document.getElementById("titlebar-text").textContent = `EDDIE — v${state.version}`;
     applyConfigToShell(boot.config || {});

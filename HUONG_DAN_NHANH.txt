@@ -1,9 +1,24 @@
-EDDIE v26.12.17.19.01 — SUA TRIET DE LOI TU DONG CAP NHAT
-========================================================
+EDDIE v26.12.17.22.01 — PHAN HOI ~0.5S, TOI UU RAM, NGUON MAY TINH & SUA LOI GIAO DIEN
+======================================================================================
 
-DA SUA TRONG BAN 26.12.17.19.01:
-1. Khong con loi khoa file khi cap nhat: trinh cap nhat cho EDDIE thoat han (tu dong dong cuong buc
-   neu ket) roi moi cai de va ghi nhat ky tai %TEMP%\EDDIEAssistant_Update\install_update.log.
-2. Bo co 'skipifsilent' trong installer.iss & tu khoi dong lai EDDIE sau khi cai xong.
-3. Tu phan biet ban cai dat (chay EDDIE_Setup.exe dung thu muc) va ban portable (chep de dung file .exe),
-   dong thoi xoa shortcut 'EDDIE Assistant' cu de khong mo nham ban cu.
+CAC NANG CAP TRONG BAN 26.12.17.22.01:
+1. Phan hoi giong noi sieu nhanh (~0.5 giay):
+   - Giu luong micro mo lien tuc + ngat cau thich nghi 0.40s cho cau goi ngan ('EDDIE')
+     + phat am bao WAV trong RAM (0ms, khong chan luong).
+
+2. Toi uu hoa RAM & CPU:
+   - Lazy-import thu vien nang, khoa Canvas 3D o ~30 FPS (dpr=1) va dung han khi an xuong khay,
+     tu dong thu gon Working Set RAM Windows va gioi han RAM Edge WebView2.
+
+3. Bo sung dieu khien nguon may tinh:
+   - 'tat may' / 'tat may tinh' (dem nguoc 5s), 'tat may ngay', 'tat may sau 10 phut',
+     'ngu may' / 'sleep may tinh', 'khoi dong lai may', 'huy tat may'.
+
+4. Cap nhat & Sua loi giao dien:
+   - Chinh chieu ngang DOC LAP cho TUNG bang o ben phai (keo vien trai tung bang hoac dung thanh truot).
+   - Qua cau 3D AI Orb va thanh nhap lenh LUON LUON can chinh giua cua so phan mem.
+   - Phong to cua so tinh dung vung rcWork -> KHONG BAO GIO che mat thanh Windows Taskbar.
+
+5. Khong lam nhay con tro chuot khi mo YouTube:
+   - Loai bo hoan toan thao tac click chuot vao YouTube; mo thang link video o che do nen (SW_SHOWNOACTIVATE)
+     va bao ve vi tri con tro chuot cua ban khi dang lam viec tren phan mem khac.

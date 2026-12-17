@@ -19,22 +19,55 @@ import queue
 import re
 import threading
 import time
-from typing import Callable, List, Optional, Tuple
+from typing import Any, Callable, List, Optional, Tuple
 
 try:
     import speech_recognition as sr
 except ImportError:
     sr = None
 
-try:
-    import pyttsx3
-except ImportError:
-    pyttsx3 = None
+import io
+import struct
+import wave
 
-try:
-    import edge_tts
-except ImportError:
-    edge_tts = None
+
+def _lazy_edge_tts():
+    try:
+        import edge_tts
+        return edge_tts
+    except ImportError:
+        return None
+
+
+def _lazy_pyttsx3():
+    try:
+        import pyttsx3
+        return pyttsx3
+    except ImportError:
+        return None
+
+
+def _build_chime_wav_bytes(notes: List[Tuple[int, float]], sample_rate: int = 22050, volume: float = 0.28) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        frames = bytearray()
+        for freq, dur_sec in notes:
+            n_samples = max(1, int(sample_rate * dur_sec))
+            for i in range(n_samples):
+                t = i / float(sample_rate)
+                env = min(1.0, i / (n_samples * 0.15 + 1.0)) * min(1.0, (n_samples - i) / (n_samples * 0.25 + 1.0))
+                val = int(32767 * volume * env * math.sin(2.0 * math.pi * freq * t))
+                frames.extend(struct.pack("<h", max(-32767, min(32767, val))))
+        wf.writeframes(bytes(frames))
+    return buf.getvalue()
+
+
+_CHIME_LISTEN_WAV = _build_chime_wav_bytes([(880, 0.065)])
+_CHIME_STOP_WAV = _build_chime_wav_bytes([(587, 0.060)])
+_CHIME_ACK_WAV = _build_chime_wav_bytes([(740, 0.045), (1046, 0.065)])
 
 try:
     import winsound
@@ -63,7 +96,8 @@ SENSITIVITY_PRESETS = {
 def play_beep(freq: int = 880, duration_ms: int = 85) -> None:
     if winsound is not None:
         try:
-            winsound.Beep(freq, duration_ms)
+            wav_data = _CHIME_LISTEN_WAV if freq >= 700 else _CHIME_STOP_WAV
+            winsound.PlaySound(wav_data, winsound.SND_MEMORY | winsound.SND_ASYNC)
         except Exception:
             pass
 
@@ -71,8 +105,7 @@ def play_beep(freq: int = 880, duration_ms: int = 85) -> None:
 def play_ack_chime() -> None:
     if winsound is not None:
         try:
-            winsound.Beep(740, 45)
-            winsound.Beep(1046, 55)
+            winsound.PlaySound(_CHIME_ACK_WAV, winsound.SND_MEMORY | winsound.SND_ASYNC)
         except Exception:
             pass
 
@@ -480,7 +513,7 @@ class VoiceEngine:
             raw_pcm = highpass_filter_16bit(raw_pcm, alpha=0.96)
             if self.auto_gain:
                 raw_pcm = normalize_pcm_16bit(raw_pcm, target_peak=18000, max_gain=6.0)
-            raw_pcm = pad_silence_16bit(raw_pcm, sample_rate=sample_rate, pad_sec=0.25)
+            raw_pcm = pad_silence_16bit(raw_pcm, sample_rate=sample_rate, pad_sec=0.12)
         return sr.AudioData(raw_pcm, sample_rate, sample_width)
 
     def listen_once(
@@ -488,7 +521,7 @@ class VoiceEngine:
         stt_mode: str = "bilingual",
         timeout: float = 7.0,
         phrase_limit: float = 25.0,
-        pause_threshold: float = 1.3,
+        pause_threshold: float = 0.85,
         beep: bool = True,
         wake_words: Optional[List[str]] = None,
     ) -> Tuple[bool, str]:
@@ -649,73 +682,78 @@ class VoiceEngine:
         if self._wake_thread is not None and self._wake_thread.is_alive():
             self._wake_thread.join(timeout=1.5)
 
-    def _capture_vad_phrase(
+    def _read_vad_from_open_source(
         self,
-        max_wait_sec: float = 2.8,
-        pause_sec: float = 1.05,
-        max_phrase_sec: float = 12.0,
+        source: Any,
+        max_wait_sec: float = 2.5,
+        short_pause_sec: float = 0.42,
+        long_pause_sec: float = 0.80,
+        max_phrase_sec: float = 10.0,
     ) -> Optional["sr.AudioData"]:
-        with self._mic_lock:
-            with sr.Microphone() as source:
-                sample_rate = source.SAMPLE_RATE
-                sample_width = source.SAMPLE_WIDTH
-                chunk_sec = float(source.CHUNK) / float(sample_rate)
-                preset = SENSITIVITY_PRESETS[self.sensitivity]
+        sample_rate = source.SAMPLE_RATE
+        sample_width = source.SAMPLE_WIDTH
+        chunk_sec = float(source.CHUNK) / float(sample_rate)
+        preset = SENSITIVITY_PRESETS[self.sensitivity]
 
-                if not self._calibrated:
-                    cal_chunks = max(1, int(0.35 / chunk_sec))
-                    cal_rms = sorted(compute_rms_16bit(source.stream.read(source.CHUNK)) for _ in range(cal_chunks))
-                    self._noise_floor = max(35.0, cal_rms[len(cal_rms) // 2])
+        if not self._calibrated:
+            cal_chunks = max(1, int(0.30 / chunk_sec))
+            cal_rms = sorted(compute_rms_16bit(source.stream.read(source.CHUNK)) for _ in range(cal_chunks))
+            self._noise_floor = max(35.0, cal_rms[len(cal_rms) // 2])
+            self._energy_threshold = max(
+                preset["min_floor"],
+                min(preset["max_floor"], self._noise_floor * preset["mult"]),
+            )
+            self._calibrated = True
+
+        start_t = time.time()
+        started = False
+        speech_start_t = start_t
+        last_voice_t = start_t
+        frames: List[bytes] = []
+        pre_roll: List[bytes] = []
+        pre_max = max(3, int(0.45 / chunk_sec))
+
+        while not self._wake_stop_event.is_set() and not self._wake_paused.is_set():
+            now = time.time()
+            if not started and (now - start_t) >= max_wait_sec:
+                return None
+            if started:
+                speech_dur = now - speech_start_t
+                dynamic_pause = short_pause_sec if speech_dur <= 1.25 else long_pause_sec
+                if (now - last_voice_t) >= dynamic_pause:
+                    break
+                if speech_dur >= max_phrase_sec:
+                    break
+
+            buf = source.stream.read(source.CHUNK)
+            rms = compute_rms_16bit(buf)
+            onset_thresh = self._energy_threshold
+            sustain_thresh = max(55.0, self._energy_threshold * 0.82)
+
+            if not started:
+                if rms >= onset_thresh:
+                    started = True
+                    speech_start_t = now
+                    frames.extend(pre_roll)
+                    frames.append(buf)
+                    last_voice_t = now
+                else:
+                    self._noise_floor = self._noise_floor * 0.96 + rms * 0.04
                     self._energy_threshold = max(
                         preset["min_floor"],
                         min(preset["max_floor"], self._noise_floor * preset["mult"]),
                     )
-                    self._calibrated = True
+                    pre_roll.append(buf)
+                    if len(pre_roll) > pre_max:
+                        pre_roll.pop(0)
+            else:
+                frames.append(buf)
+                if rms >= sustain_thresh:
+                    last_voice_t = now
 
-                start_t = time.time()
-                started = False
-                last_voice_t = start_t
-                frames: List[bytes] = []
-                pre_roll: List[bytes] = []
-                pre_max = max(4, int(0.65 / chunk_sec))
-
-                while not self._wake_stop_event.is_set() and not self._wake_paused.is_set():
-                    now = time.time()
-                    if not started and (now - start_t) >= max_wait_sec:
-                        return None
-                    if started and (now - last_voice_t) >= pause_sec:
-                        break
-                    if (now - start_t) >= max_phrase_sec:
-                        break
-
-                    buf = source.stream.read(source.CHUNK)
-                    rms = compute_rms_16bit(buf)
-                    onset_thresh = self._energy_threshold
-                    sustain_thresh = max(55.0, self._energy_threshold * 0.82)
-
-                    if not started:
-                        if rms >= onset_thresh:
-                            started = True
-                            frames.extend(pre_roll)
-                            frames.append(buf)
-                            last_voice_t = now
-                        else:
-                            self._noise_floor = self._noise_floor * 0.96 + rms * 0.04
-                            self._energy_threshold = max(
-                                preset["min_floor"],
-                                min(preset["max_floor"], self._noise_floor * preset["mult"]),
-                            )
-                            pre_roll.append(buf)
-                            if len(pre_roll) > pre_max:
-                                pre_roll.pop(0)
-                    else:
-                        frames.append(buf)
-                        if rms >= sustain_thresh:
-                            last_voice_t = now
-
-                if not started or len(frames) < 4:
-                    return None
-                return self._build_audio_data(frames, sample_rate, sample_width)
+        if not started or len(frames) < 3:
+            return None
+        return self._build_audio_data(frames, sample_rate, sample_width)
 
     def _wake_loop(
         self,
@@ -726,61 +764,69 @@ class VoiceEngine:
         on_error: Callable[[str], None],
     ) -> None:
         targets = [w.strip() for w in wake_words if w.strip()]
-        try:
-            with self._mic_lock:
-                with sr.Microphone():
-                    pass
-        except OSError as exc:
-            on_error(f"Không mở được micro cho chế độ gọi rảnh tay: {exc}")
-            return
 
         while not self._wake_stop_event.is_set():
             if self._wake_paused.is_set() or self._is_speaking.is_set() or self._is_listening.is_set():
-                time.sleep(0.15)
+                time.sleep(0.08)
                 continue
 
             try:
-                audio = self._capture_vad_phrase(max_wait_sec=2.8, pause_sec=1.05, max_phrase_sec=12.0)
+                with self._mic_lock:
+                    with sr.Microphone() as source:
+                        while (
+                            not self._wake_stop_event.is_set()
+                            and not self._wake_paused.is_set()
+                            and not self._is_speaking.is_set()
+                            and not self._is_listening.is_set()
+                        ):
+                            audio = self._read_vad_from_open_source(
+                                source,
+                                max_wait_sec=2.0,
+                                short_pause_sec=0.40,
+                                long_pause_sec=0.78,
+                                max_phrase_sec=11.0,
+                            )
+                            if audio is None or self._wake_stop_event.is_set() or self._wake_paused.is_set():
+                                continue
+
+                            ok, heard = self._transcribe_audio(audio, stt_mode=stt_mode, wake_words=targets)
+                            if not ok or not heard:
+                                continue
+
+                            trailing_cmd = extract_wake_command(heard, targets)
+                            if trailing_cmd is None:
+                                continue
+
+                            if trailing_cmd:
+                                play_ack_chime()
+                                on_detected(trailing_cmd)
+                                break
+
+                            play_beep(920, 75)
+                            on_prompt_command()
+                            follow_audio = self._read_vad_from_open_source(
+                                source,
+                                max_wait_sec=5.0,
+                                short_pause_sec=0.55,
+                                long_pause_sec=0.95,
+                                max_phrase_sec=14.0,
+                            )
+                            if follow_audio is not None:
+                                f_ok, f_text = self._transcribe_audio(follow_audio, stt_mode=stt_mode, wake_words=targets)
+                                if f_ok and f_text:
+                                    play_ack_chime()
+                                    on_detected(f_text)
+                                    break
             except OSError as exc:
                 on_error(f"Lỗi micro khi nghe rảnh tay: {exc}")
                 time.sleep(2.0)
-                continue
-
-            if audio is None or self._wake_stop_event.is_set() or self._wake_paused.is_set():
-                continue
-
-            ok, heard = self._transcribe_audio(audio, stt_mode=stt_mode, wake_words=targets)
-            if not ok or not heard:
-                continue
-
-            trailing_cmd = extract_wake_command(heard, targets)
-            if trailing_cmd is None:
-                continue
-
-            if trailing_cmd:
-                on_detected(trailing_cmd)
-                continue
-
-            play_beep(920, 85)
-            on_prompt_command()
-            wait_s = time.time()
-            while self._is_speaking.is_set() and (time.time() - wait_s < 1.5):
-                time.sleep(0.08)
-
-            try:
-                follow_audio = self._capture_vad_phrase(max_wait_sec=5.5, pause_sec=1.35, max_phrase_sec=15.0)
-                if follow_audio is not None:
-                    f_ok, f_text = self._transcribe_audio(follow_audio, stt_mode=stt_mode, wake_words=targets)
-                    if f_ok and f_text:
-                        on_detected(f_text)
-            except OSError:
-                continue
 
     def _cache_file_for(self, text: str, voice: str, rate: str) -> Path:
         return self.cache_dir / f"{tts_cache_key(text, voice, rate)}.mp3"
 
     def prewarm_phrases(self, phrases: List[str], voice: str, rate: str) -> None:
-        if edge_tts is None or str(voice).startswith("sapi5:"):
+        edge_tts_mod = _lazy_edge_tts()
+        if edge_tts_mod is None or str(voice).startswith("sapi5:"):
             return
 
         def _bg_warm() -> None:
@@ -890,14 +936,7 @@ class VoiceEngine:
 
     def _tts_worker(self) -> None:
         sapi_engine = None
-        if pyttsx3 is not None:
-            try:
-                sapi_engine = pyttsx3.init()
-                sapi_engine.setProperty("rate", 190)
-            except Exception:
-                sapi_engine = None
-
-        tts_loop = asyncio.new_event_loop()
+        tts_loop = None
 
         while True:
             item = self._tts_queue.get()
@@ -916,10 +955,13 @@ class VoiceEngine:
             self._is_speaking.set()
             played = False
             try:
-                if edge_tts is not None and not str(voice).startswith("sapi5:"):
+                edge_mod = _lazy_edge_tts() if not str(voice).startswith("sapi5:") else None
+                if edge_mod is not None:
                     cfile = self._cache_file_for(spoken, voice, rate)
                     try:
                         if not (cfile.exists() and cfile.stat().st_size > 100):
+                            if tts_loop is None:
+                                tts_loop = asyncio.new_event_loop()
                             tts_loop.run_until_complete(
                                 self._synthesize_edge_tts(spoken, str(cfile), voice=voice, rate=rate)
                             )
@@ -929,17 +971,29 @@ class VoiceEngine:
                     except Exception:
                         played = False
 
-                if not played and sapi_engine is not None and not self._tts_stop_event.is_set():
-                    try:
-                        sapi_engine.say(spoken)
-                        sapi_engine.runAndWait()
-                    except Exception:
-                        pass
+                if not played and not self._tts_stop_event.is_set():
+                    if sapi_engine is None:
+                        p_mod = _lazy_pyttsx3()
+                        if p_mod is not None:
+                            try:
+                                sapi_engine = p_mod.init()
+                                sapi_engine.setProperty("rate", 190)
+                            except Exception:
+                                sapi_engine = None
+                    if sapi_engine is not None:
+                        try:
+                            sapi_engine.say(spoken)
+                            sapi_engine.runAndWait()
+                        except Exception:
+                            pass
             finally:
                 time.sleep(0.1)
                 self._is_speaking.clear()
 
     @staticmethod
     async def _synthesize_edge_tts(text: str, out_path: str, voice: str, rate: str) -> None:
-        communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate)
+        edge_mod = _lazy_edge_tts()
+        if edge_mod is None:
+            return
+        communicate = edge_mod.Communicate(text=text, voice=voice, rate=rate)
         await communicate.save(out_path)

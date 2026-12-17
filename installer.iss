@@ -1,6 +1,6 @@
-; Script đóng gói bộ cài đặt Windows cho EDDIE (26.12.17.19.01) — Inno Setup 6
+; Script đóng gói bộ cài đặt Windows cho EDDIE (26.12.17.22.01) — Inno Setup 6
 #ifndef AppVersion
-  #define AppVersion "26.12.17.19.01"
+  #define AppVersion "26.12.17.22.01"
 #endif
 
 [Setup]
@@ -35,7 +35,7 @@ Type: files; Name: "{autodesktop}\EDDIE Assistant.lnk"
 Type: files; Name: "{group}\EDDIE Assistant.lnk"
 
 [Files]
-Source: "dist\EDDIEAssistant.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "dist\EDDIEAssistant\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "assets\icons\eddie.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "plugins\*"; DestDir: "{app}\plugins"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "HUONG_DAN_NHANH.txt"; DestDir: "{app}"; Flags: ignoreversion

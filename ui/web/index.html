@@ -12,7 +12,7 @@
     <div class="titlebar pywebview-drag-region">
       <div class="titlebar-left">
         <div class="titlebar-mini-logo">E</div>
-        <span id="titlebar-text">EDDIE AI — Desktop Dashboard v26.12.17.19.01</span>
+        <span id="titlebar-text">EDDIE AI — Desktop Dashboard v26.12.17.22.01</span>
       </div>
       <div class="window-controls">
         <button class="win-btn" id="btn-win-min" title="Thu nhỏ">&#8211;</button>
@@ -257,9 +257,6 @@
               </div>
             </div>
 
-            <!-- Interactive Column Width Drag Handle -->
-            <div class="col-resize-handle" id="col-resize-handle" title="Kéo trái / phải để chỉnh độ rộng cột bảng"></div>
-
             <!-- Right Column: 4 Toggleable & Individually Resizable Dashboard Panels -->
             <aside class="dash-right-column" id="dash-right-column">
               <!-- PANEL 1: AI Answer Panel -->
@@ -290,7 +287,8 @@
                 </div>
 
                 <div class="answer-sources" id="answer-sources"></div>
-                <div class="panel-resize-handle" data-resize-panel="answer" title="Kéo lên / xuống để chỉnh chiều cao bảng"></div>
+                <div class="panel-resize-left" data-resize-width-panel="answer" title="Kéo trái / phải để chỉnh chiều ngang bảng này"></div>
+                <div class="panel-resize-handle" data-resize-panel="answer" title="Kéo lên / xuống để chỉnh chiều cao bảng này"></div>
               </div>
 
               <!-- PANEL 2: System Overview (CPU, RAM, GPU Usage & Temperatures) -->
@@ -340,7 +338,8 @@
                     <div class="hw-sub" id="hw-gpu-sub">Đồ họa</div>
                   </div>
                 </div>
-                <div class="panel-resize-handle" data-resize-panel="system" title="Kéo lên / xuống để chỉnh chiều cao bảng"></div>
+                <div class="panel-resize-left" data-resize-width-panel="system" title="Kéo trái / phải để chỉnh chiều ngang bảng này"></div>
+                <div class="panel-resize-handle" data-resize-panel="system" title="Kéo lên / xuống để chỉnh chiều cao bảng này"></div>
               </div>
 
               <!-- PANEL 3: Quick Actions / Gợi ý mở nhanh -->
@@ -355,7 +354,8 @@
                   <button class="recent-preview-link" id="btn-open-tasks-from-quick">Tác vụ &#8594;</button>
                 </div>
                 <div class="quick-actions-grid scroll-area" id="quick-actions-grid"></div>
-                <div class="panel-resize-handle" data-resize-panel="quick_actions" title="Kéo lên / xuống để chỉnh chiều cao bảng"></div>
+                <div class="panel-resize-left" data-resize-width-panel="quick_actions" title="Kéo trái / phải để chỉnh chiều ngang bảng này"></div>
+                <div class="panel-resize-handle" data-resize-panel="quick_actions" title="Kéo lên / xuống để chỉnh chiều cao bảng này"></div>
               </div>
 
               <!-- PANEL 4: Recent Activity History -->
@@ -372,7 +372,8 @@
                 <ul class="recent-preview-list scroll-area" id="recent-preview-list">
                   <li><span class="recent-dot"></span><span>Chưa có hoạt động nào</span></li>
                 </ul>
-                <div class="panel-resize-handle" data-resize-panel="recent" title="Kéo lên / xuống để chỉnh chiều cao bảng"></div>
+                <div class="panel-resize-left" data-resize-width-panel="recent" title="Kéo trái / phải để chỉnh chiều ngang bảng này"></div>
+                <div class="panel-resize-handle" data-resize-panel="recent" title="Kéo lên / xuống để chỉnh chiều cao bảng này"></div>
               </div>
             </aside>
           </section>
@@ -469,6 +470,9 @@
                     <button class="btn" data-run-cmd="kiểm tra hệ thống">Kiểm tra hệ thống</button>
                     <button class="btn" data-run-cmd="những video tôi hay xem trên youtube">Lịch sử YouTube</button>
                     <button class="btn" data-run-cmd="cập nhật danh sách ứng dụng">Quét lại Shortcut</button>
+                    <button class="btn btn-amber" data-run-cmd="ngủ máy">Ngủ máy (Sleep)</button>
+                    <button class="btn btn-danger" data-run-cmd="tắt máy tính">Tắt máy (5s)</button>
+                    <button class="btn" data-run-cmd="hủy tắt máy">Hủy tắt máy</button>
                   </div>
                 </div>
               </div>
@@ -568,41 +572,46 @@
                     </div>
 
                     <div>
-                      <div style="font-size:11.5px; font-weight:700; color:#c084fc; margin:0 0 8px 0;">Tùy chỉnh kích thước bảng (hoặc kéo trực tiếp viền bảng trên Trang chủ):</div>
-                      <div class="range-row">
-                        <div class="range-label-line">
-                          <span>Độ rộng cột bảng bên phải</span>
-                          <span class="range-val-badge" id="val-col-width">376 px</span>
+                      <div style="font-size:11.5px; font-weight:700; color:#c084fc; margin:0 0 8px 0;">Chỉnh chiều ngang & chiều cao từng bảng (hoặc kéo trực tiếp viền trái/đáy trên Trang chủ):</div>
+                      <div class="grid-2">
+                        <div class="range-row">
+                          <div class="range-label-line"><span>Ngang: Câu trả lời AI</span><span class="range-val-badge" id="val-w-answer">360 px</span></div>
+                          <input class="form-range" type="range" id="set-w-answer" min="240" max="660" step="4" />
                         </div>
-                        <input class="form-range" type="range" id="set-col-width" min="260" max="640" step="4" />
+                        <div class="range-row">
+                          <div class="range-label-line"><span>Cao: Câu trả lời AI</span><span class="range-val-badge" id="val-h-answer">235 px</span></div>
+                          <input class="form-range" type="range" id="set-h-answer" min="130" max="540" step="5" />
+                        </div>
                       </div>
-                      <div class="range-row">
-                        <div class="range-label-line">
-                          <span>Chiều cao Bảng Câu trả lời AI</span>
-                          <span class="range-val-badge" id="val-h-answer">235 px</span>
+                      <div class="grid-2">
+                        <div class="range-row">
+                          <div class="range-label-line"><span>Ngang: Tổng quan HT</span><span class="range-val-badge" id="val-w-system">360 px</span></div>
+                          <input class="form-range" type="range" id="set-w-system" min="240" max="660" step="4" />
                         </div>
-                        <input class="form-range" type="range" id="set-h-answer" min="130" max="540" step="5" />
+                        <div class="range-row">
+                          <div class="range-label-line"><span>Cao: Tổng quan HT</span><span class="range-val-badge" id="val-h-system">148 px</span></div>
+                          <input class="form-range" type="range" id="set-h-system" min="115" max="320" step="5" />
+                        </div>
                       </div>
-                      <div class="range-row">
-                        <div class="range-label-line">
-                          <span>Chiều cao Bảng Tổng quan hệ thống</span>
-                          <span class="range-val-badge" id="val-h-system">148 px</span>
+                      <div class="grid-2">
+                        <div class="range-row">
+                          <div class="range-label-line"><span>Ngang: Gợi ý nhanh</span><span class="range-val-badge" id="val-w-quick">360 px</span></div>
+                          <input class="form-range" type="range" id="set-w-quick" min="220" max="660" step="4" />
                         </div>
-                        <input class="form-range" type="range" id="set-h-system" min="115" max="320" step="5" />
+                        <div class="range-row">
+                          <div class="range-label-line"><span>Cao: Gợi ý nhanh</span><span class="range-val-badge" id="val-h-quick">124 px</span></div>
+                          <input class="form-range" type="range" id="set-h-quick" min="90" max="260" step="5" />
+                        </div>
                       </div>
-                      <div class="range-row">
-                        <div class="range-label-line">
-                          <span>Chiều cao Bảng Gợi ý mở nhanh</span>
-                          <span class="range-val-badge" id="val-h-quick">124 px</span>
+                      <div class="grid-2">
+                        <div class="range-row">
+                          <div class="range-label-line"><span>Ngang: Lịch sử</span><span class="range-val-badge" id="val-w-recent">360 px</span></div>
+                          <input class="form-range" type="range" id="set-w-recent" min="220" max="660" step="4" />
                         </div>
-                        <input class="form-range" type="range" id="set-h-quick" min="90" max="260" step="5" />
-                      </div>
-                      <div class="range-row">
-                        <div class="range-label-line">
-                          <span>Chiều cao Bảng Lịch sử hoạt động</span>
-                          <span class="range-val-badge" id="val-h-recent">124 px</span>
+                        <div class="range-row">
+                          <div class="range-label-line"><span>Cao: Lịch sử</span><span class="range-val-badge" id="val-h-recent">124 px</span></div>
+                          <input class="form-range" type="range" id="set-h-recent" min="90" max="260" step="5" />
                         </div>
-                        <input class="form-range" type="range" id="set-h-recent" min="90" max="260" step="5" />
                       </div>
                     </div>
                   </div>
@@ -680,6 +689,10 @@
                   <div class="toggle-row">
                     <span>Ưu tiên tương tác trực tiếp trên phần mềm đang mở (mọi ứng dụng)</span>
                     <label class="switch"><input type="checkbox" id="set-reuse-open" /><span class="slider"></span></label>
+                  </div>
+                  <div class="toggle-row">
+                    <span>Không làm nhảy con trỏ chuột & giữ nguyên phần mềm đang làm việc khi mở YouTube/web</span>
+                    <label class="switch"><input type="checkbox" id="set-non-intrusive" /><span class="slider"></span></label>
                   </div>
                   <div class="toggle-row">
                     <span>Quét lịch sử xem & playlist YouTube tìm video hay bật nhất</span>

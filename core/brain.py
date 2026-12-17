@@ -97,6 +97,10 @@ Danh sách hàm hợp lệ trong "actions":
 21. hotkey_in_app: {"app_name": "Chrome", "keys": ["ctrl", "t"]}
 22. control_media: {"action": "pause|play|next|prev|fullscreen|mute_video|scroll_down|scroll_up|back", "app_name": "youtube"}
 23. list_open_windows: {}
+24. shutdown_pc: {"delay_sec": 5}
+25. sleep_pc: {}
+26. restart_pc: {"delay_sec": 5}
+27. cancel_shutdown: {}
 
 Nếu người dùng chỉ hỏi đáp thông thường, để "actions": [] và trả lời trong "reply".
 """
@@ -808,6 +812,39 @@ class AssistantBrain:
                 return None
             return self.executor.open_app(raw_target)
 
+        # --- NHÓM NGUỒN MÁY TÍNH (TẮT MÁY, SLEEP, KHỞI ĐỘNG LẠI, HỦY TẮT MÁY) ---
+        if re.match(r"^(?:hủy tắt máy|dừng tắt máy|không tắt máy nữa|hủy khởi động lại|cancel shutdown|abort shutdown)$", low):
+            return self.executor.cancel_shutdown(dry_run=dry_run)
+
+        if re.match(
+            r"^(?:ngủ máy|sleep máy|sleep máy tính|cho máy ngủ|đưa máy vào chế độ ngủ|đưa máy về chế độ ngủ|bật chế độ ngủ|chế độ ngủ|sleep|sleep pc|sleep computer)$",
+            low,
+        ):
+            return self.executor.sleep_pc(dry_run=dry_run)
+
+        m_shut_delay = re.match(
+            r"^(?:tắt máy|tắt máy tính|shutdown|shutdown pc|turn off computer)(?:\s+(?:ngay lập tức|ngay|now)|(?:\s+(?:sau|in)\s+(\d+)\s*(giây|phút|s|sec|min|minute)?s?))?$",
+            low,
+        )
+        if m_shut_delay:
+            if any(w in low for w in ("ngay", "now")):
+                delay = 0
+            elif m_shut_delay.group(1):
+                num = int(m_shut_delay.group(1))
+                unit = (m_shut_delay.group(2) or "giây").lower()
+                delay = num * 60 if unit in {"phút", "min", "minute"} else num
+            else:
+                delay = 5
+            return self.executor.shutdown_pc(delay_sec=delay, dry_run=dry_run)
+
+        m_restart = re.match(
+            r"^(?:khởi động lại máy|khởi động lại máy tính|restart máy|restart pc|restart computer|restart)(?:\s+(?:ngay|now))?$",
+            low,
+        )
+        if m_restart:
+            delay = 0 if any(w in low for w in ("ngay", "now")) else 5
+            return self.executor.restart_pc(delay_sec=delay, dry_run=dry_run)
+
         # --- NHÓM ĐÓNG ỨNG DỤNG ---
         m_close = re.match(r"^(?:đóng|tắt ứng dụng|tắt phần mềm|thoát|close|kill)\s+(.+)$", text, flags=re.I)
         if m_close:
@@ -943,6 +980,10 @@ class AssistantBrain:
                 str(p.get("action", "toggle")), str(p.get("app_name", ""))
             ),
             "list_open_windows": lambda _p: self.executor.list_open_windows(),
+            "shutdown_pc": lambda p: self.executor.shutdown_pc(int(p.get("delay_sec", 5)), dry_run=dry_run),
+            "sleep_pc": lambda _p: self.executor.sleep_pc(dry_run=dry_run),
+            "restart_pc": lambda p: self.executor.restart_pc(int(p.get("delay_sec", 5)), dry_run=dry_run),
+            "cancel_shutdown": lambda _p: self.executor.cancel_shutdown(dry_run=dry_run),
         }
         fn = mapping.get(name)
         if not fn:

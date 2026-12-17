@@ -82,7 +82,7 @@ INFO_QUERY_PATTERNS = [
 # 5. Các tiền tố lệnh hành động rõ ràng (không bị hiểu nhầm là info_query)
 STRONG_ACTION_PREFIX_RE = re.compile(
     r"^(?:mở|vào|khởi động|chạy|đóng|tắt|thoát|bật|tăng âm lượng|giảm âm lượng|đặt độ sáng|độ sáng|"
-    r"khóa máy|khóa màn hình|gõ|nhập|bấm phím|phím tắt|click|sửa file|chỉnh file|sửa json|sửa config|"
+    r"khóa máy|khóa màn hình|tắt máy|ngủ máy|sleep|cho máy ngủ|chế độ ngủ|đưa máy.*ngủ|khởi động lại máy|restart|hủy tắt máy|dừng tắt máy|shutdown|gõ|nhập|bấm phím|phím tắt|click|sửa file|chỉnh file|sửa json|sửa config|"
     r"sắp xếp thư mục|dọn dẹp thư mục|tạo thư mục|đổi tên|tìm file|chuyển sang|quay lại cửa sổ|"
     r"dừng video|tạm dừng|tiếp tục phát|video tiếp theo|toàn màn hình|cuộn xuống|cuộn lên|"
     r"lưu|hoàn tác|mở tab mới|đóng tab|mở web|truy cập|nạp lại plugin|cập nhật danh sách ứng dụng|"

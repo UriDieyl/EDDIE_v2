@@ -1,10 +1,10 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-title EDDIE v26.12.17.19.01 - Tao Bo Cai Dat Windows (EDDIE_Setup.exe)
+title EDDIE v26.12.17.22.01 - Tao Bo Cai Dat Windows (EDDIE_Setup.exe)
 
 echo ============================================================
-echo   EDDIE v26.12.17.19.01 - DONG GOI BO CAI DAT & LOGO LUC GIAC E
+echo   EDDIE v26.12.17.22.01 - DONG GOI BO CAI DAT & LOGO LUC GIAC E
 echo ============================================================
 echo.
 
@@ -37,14 +37,14 @@ if not exist "assets\fonts" mkdir "assets\fonts"
 powershell -NoProfile -Command "try { Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/google/fonts/main/ofl/montserrat/Montserrat%5Bwght%5D.ttf' -OutFile 'assets\fonts\Montserrat-Regular.ttf' -UseBasicParsing } catch {}" >nul 2>nul
 
 echo [3/5] Dang bien dich EDDIEAssistant.exe voi logo luc giac chu E...
-".venv\Scripts\pyinstaller.exe" --noconfirm --clean --onefile --windowed --name "EDDIEAssistant" --icon "assets\icons\eddie.ico" --collect-all webview --collect-all customtkinter --collect-all edge_tts --add-data "ui\web;ui\web" --add-data "assets;assets" --hidden-import=webview.platforms.winforms --hidden-import=clr --hidden-import=pystray --hidden-import=PIL._tkinter_finder --hidden-import=pyttsx3.drivers --hidden-import=pyttsx3.drivers.sapi5 main.py
+".venv\Scripts\pyinstaller.exe" --noconfirm --clean --onedir --windowed --name "EDDIEAssistant" --icon "assets\icons\eddie.ico" --collect-all webview --collect-all edge_tts --add-data "ui\web;ui\web" --add-data "assets;assets" --hidden-import=webview.platforms.winforms --hidden-import=clr --hidden-import=pystray --hidden-import=PIL._tkinter_finder --hidden-import=pyttsx3.drivers --hidden-import=pyttsx3.drivers.sapi5 main.py
 if errorlevel 1 (
     echo [LOI] Bien dich .EXE that bai.
     pause
     exit /b 1
 )
 
-copy /Y "dist\EDDIEAssistant.exe" "EDDIEAssistant.exe" >nul
+echo Da bien dich thu muc chay nhanh: dist\EDDIEAssistant\EDDIEAssistant.exe
 
 echo [4/5] Dang tim trinh tao bo cai dat Inno Setup (ISCC.exe)...
 set "ISCC="
@@ -65,7 +65,7 @@ if defined ISCC (
         copy /Y "installer_out\EDDIE_Setup.exe" "EDDIE_Setup.exe" >nul
         echo.
         echo ============================================================
-        echo   THANH CONG! Da tao xong: EDDIE_Setup.exe (v26.12.17.19.01)
+        echo   THANH CONG! Da tao xong: EDDIE_Setup.exe (v26.12.17.22.01)
         echo ============================================================
     )
 ) else (
