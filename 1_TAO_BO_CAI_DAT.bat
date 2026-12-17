@@ -1,10 +1,10 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-title EDDIE v26.12.17.16.02 - Tao Bo Cai Dat Windows (EDDIE_Setup.exe)
+title EDDIE v26.12.17.19.01 - Tao Bo Cai Dat Windows (EDDIE_Setup.exe)
 
 echo ============================================================
-echo   EDDIE v26.12.17.16.02 - DONG GOI BO CAI DAT & LOGO LUC GIAC E
+echo   EDDIE v26.12.17.19.01 - DONG GOI BO CAI DAT & LOGO LUC GIAC E
 echo ============================================================
 echo.
 
@@ -65,7 +65,7 @@ if defined ISCC (
         copy /Y "installer_out\EDDIE_Setup.exe" "EDDIE_Setup.exe" >nul
         echo.
         echo ============================================================
-        echo   THANH CONG! Da tao xong: EDDIE_Setup.exe (v26.12.17.16.02)
+        echo   THANH CONG! Da tao xong: EDDIE_Setup.exe (v26.12.17.19.01)
         echo ============================================================
     )
 ) else (

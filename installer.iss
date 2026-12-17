@@ -1,6 +1,6 @@
-; Script đóng gói bộ cài đặt Windows cho EDDIE (26.12.17.16.02) — Inno Setup 6
+; Script đóng gói bộ cài đặt Windows cho EDDIE (26.12.17.19.01) — Inno Setup 6
 #ifndef AppVersion
-  #define AppVersion "26.12.17.16.02"
+  #define AppVersion "26.12.17.19.01"
 #endif
 
 [Setup]
@@ -19,7 +19,8 @@ OutputBaseFilename=EDDIE_Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-CloseApplications=yes
+CloseApplications=force
+CloseApplicationsFilter=EDDIEAssistant.exe
 RestartApplications=no
 
 [Languages]
@@ -28,6 +29,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "Create a Desktop shortcut (Tao bieu tuong EDDIE ngoai Desktop)"; GroupDescription: "Additional shortcuts:"
 Name: "startupicon"; Description: "Start EDDIE automatically when Windows starts (Khoi dong cung Windows)"; GroupDescription: "Startup:"
+
+[InstallDelete]
+Type: files; Name: "{autodesktop}\EDDIE Assistant.lnk"
+Type: files; Name: "{group}\EDDIE Assistant.lnk"
 
 [Files]
 Source: "dist\EDDIEAssistant.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -44,4 +49,4 @@ Name: "{autodesktop}\EDDIE"; Filename: "{app}\EDDIEAssistant.exe"; IconFilename:
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "EDDIEAssistant"; ValueData: """{app}\EDDIEAssistant.exe"" --minimized"; Flags: uninsdeletevalue; Tasks: startupicon
 
 [Run]
-Filename: "{app}\EDDIEAssistant.exe"; Description: "Launch EDDIE now"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\EDDIEAssistant.exe"; Description: "Launch EDDIE now"; Flags: nowait postinstall

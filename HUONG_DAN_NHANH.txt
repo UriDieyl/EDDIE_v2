@@ -1,20 +1,9 @@
-EDDIE v26.12.17.16.02 — TUY CHON BANG DASHBOARD & TUY CHINH KICH THUOC
-=====================================================================
+EDDIE v26.12.17.19.01 — SUA TRIET DE LOI TU DONG CAP NHAT
+========================================================
 
-DIEM MOI TRONG BAN 26.12.17.16.02:
-1. Tich hop tuy chon bat/tat cac bang hien thi trong Cai dat -> Muc 1 (Giao dien & Bang hien thi Dashboard):
-   - Bang Cau tra loi AI
-   - Bang Tong quan he thong (hien thi muc su dung % & nhiet do °C cua CPU, RAM, GPU)
-   - Bang Goi y mo nhanh (mo nhanh ung dung & tac vu pho bien)
-   - Bang Lich su hoat dong gan day
-   (Co the bat/tat doc lap tung bang; neu tat het 4 bang, qua cau 3D AI Orb tu gian rong toan man hinh.)
-
-2. Tuy chinh kich thuoc cac bang hien thi theo 2 cach:
-   - Keo tha truc tiep tren Trang chu: keo thanh vien ben trai cot bang de chinh do rong,
-     va keo thanh ngang o day moi bang de chinh chieu cao tung bang.
-   - Chinh chinh xac trong Cai dat -> Muc Giao dien bang thanh truot px hoac cac goi kich thuoc (Gon / Tieu chuan / Rong).
-   - Kich thuoc tu dong luu vao config.json.
-
-LUU Y VE CAM BIEN NHIET DO TREN WINDOWS:
-- Nhiet do GPU NVIDIA duoc doc tu dong qua nvidia-smi (khong can cai them gi).
-- Nhiet do CPU/RAM se doc tu dong qua ACPI hoac LibreHardwareMonitor / OpenHardwareMonitor neu dang chay tren may.
+DA SUA TRONG BAN 26.12.17.19.01:
+1. Khong con loi khoa file khi cap nhat: trinh cap nhat cho EDDIE thoat han (tu dong dong cuong buc
+   neu ket) roi moi cai de va ghi nhat ky tai %TEMP%\EDDIEAssistant_Update\install_update.log.
+2. Bo co 'skipifsilent' trong installer.iss & tu khoi dong lai EDDIE sau khi cai xong.
+3. Tu phan biet ban cai dat (chay EDDIE_Setup.exe dung thu muc) va ban portable (chep de dung file .exe),
+   dong thoi xoa shortcut 'EDDIE Assistant' cu de khong mo nham ban cu.
