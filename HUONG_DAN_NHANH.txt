@@ -1,24 +1,14 @@
-EDDIE v26.12.17.22.01 — PHAN HOI ~0.5S, TOI UU RAM, NGUON MAY TINH & SUA LOI GIAO DIEN
-======================================================================================
+EDDIE v26.12.17.22.03 — CAN GIUA AI ORB KHONG CHE KHUAT & LOGO/MAU SAC RUC RO
+=============================================================================
 
-CAC NANG CAP TRONG BAN 26.12.17.22.01:
-1. Phan hoi giong noi sieu nhanh (~0.5 giay):
-   - Giu luong micro mo lien tuc + ngat cau thich nghi 0.40s cho cau goi ngan ('EDDIE')
-     + phat am bao WAV trong RAM (0ms, khong chan luong).
+DIEM MOI TRONG BAN 26.12.17.22.03:
+1. Sua triet de loi bang ben phai che khuat AI Orb, loi chao va thanh nhap lenh:
+   - Khu vuc AI Orb va thanh nhap lenh tu dong can chinh giua khoang khong gian mo giua thanh ben trai
+     va cac bang hien thi ben phai (khong bao gio bi che chong lan nhau, ke ca khi keo rong bang).
+   - Khi tat het 4 bang ben phai, khu vuc AI Orb tu gian rong ve giua toan cua so.
 
-2. Toi uu hoa RAM & CPU:
-   - Lazy-import thu vien nang, khoa Canvas 3D o ~30 FPS (dpr=1) va dung han khi an xuong khay,
-     tu dong thu gon Working Set RAM Windows va gioi han RAM Edge WebView2.
-
-3. Bo sung dieu khien nguon may tinh:
-   - 'tat may' / 'tat may tinh' (dem nguoc 5s), 'tat may ngay', 'tat may sau 10 phut',
-     'ngu may' / 'sleep may tinh', 'khoi dong lai may', 'huy tat may'.
-
-4. Cap nhat & Sua loi giao dien:
-   - Chinh chieu ngang DOC LAP cho TUNG bang o ben phai (keo vien trai tung bang hoac dung thanh truot).
-   - Qua cau 3D AI Orb va thanh nhap lenh LUON LUON can chinh giua cua so phan mem.
-   - Phong to cua so tinh dung vung rcWork -> KHONG BAO GIO che mat thanh Windows Taskbar.
-
-5. Khong lam nhay con tro chuot khi mo YouTube:
-   - Loai bo hoan toan thao tac click chuot vao YouTube; mo thang link video o che do nen (SW_SHOWNOACTIVATE)
-     va bao ve vi tri con tro chuot cua ban khi dang lam viec tren phan mem khac.
+2. Dong bo Logo & AI Orb theo mau thiet ke ruc ro:
+   - Logo luc giac chu E khoi 3D cat mat tinh the (cyan - xanh dien - tim) dong bo tren thanh ben,
+     thanh tieu de, loi qua cau 3D AI Orb va bieu tuong Shortcut/EXE/System Tray.
+   - Tang do dam & do sang tuong phan: nen dark navy sau hon, qua cau 3D luoi dia cau day net,
+     dai anh sang xanh-tim ruc ro, be vong sang dong tam va nut dieu huong phat sang noi bat.

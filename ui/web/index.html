@@ -11,8 +11,22 @@
     <!-- Custom Frameless Titlebar -->
     <div class="titlebar pywebview-drag-region">
       <div class="titlebar-left">
-        <div class="titlebar-mini-logo">E</div>
-        <span id="titlebar-text">EDDIE AI — Desktop Dashboard v26.12.17.22.01</span>
+        <div class="titlebar-mini-logo">
+          <svg width="16" height="16" viewBox="0 0 64 64" fill="none">
+            <defs>
+              <linearGradient id="miniE1" x1="0" y1="0" x2="64" y2="64">
+                <stop offset="0%" stop-color="#a5f3fc"/><stop offset="50%" stop-color="#22d3ee"/><stop offset="100%" stop-color="#c084fc"/>
+              </linearGradient>
+            </defs>
+            <polygon points="32,6 10,18.5 18,23.5 32,15.5" fill="#67e8f9"/>
+            <polygon points="32,6 54,18.5 47,26 32,15.5" fill="#0ea5e9"/>
+            <polygon points="10,18.5 10,45.5 18,40.5 18,23.5" fill="#4f46e5"/>
+            <polygon points="10,45.5 32,58 32,48.5 18,40.5" fill="#a855f7"/>
+            <polygon points="32,58 54,45.5 54,36 32,48.5" fill="#2563eb"/>
+            <polygon points="18,32.5 47,22 54,27.5 25,38" fill="#cffafe"/>
+          </svg>
+        </div>
+        <span id="titlebar-text">EDDIE AI — Desktop Dashboard v26.12.17.22.03</span>
       </div>
       <div class="window-controls">
         <button class="win-btn" id="btn-win-min" title="Thu nhỏ">&#8211;</button>
@@ -27,16 +41,32 @@
         <div class="sidebar-header">
           <div class="brand-wrap">
             <div class="brand-hex">
-              <svg width="24" height="24" viewBox="0 0 32 32" fill="none">
+              <svg width="36" height="36" viewBox="0 0 64 64" fill="none">
                 <defs>
-                  <linearGradient id="eGrad" x1="0" y1="0" x2="32" y2="32">
-                    <stop offset="0%" stop-color="#67e8f9"/>
-                    <stop offset="50%" stop-color="#3b82f6"/>
+                  <linearGradient id="hexCyan" x1="6" y1="6" x2="58" y2="58">
+                    <stop offset="0%" stop-color="#cffafe"/>
+                    <stop offset="45%" stop-color="#22d3ee"/>
+                    <stop offset="100%" stop-color="#3b82f6"/>
+                  </linearGradient>
+                  <linearGradient id="hexViolet" x1="10" y1="22" x2="56" y2="58">
+                    <stop offset="0%" stop-color="#38bdf8"/>
+                    <stop offset="55%" stop-color="#6366f1"/>
                     <stop offset="100%" stop-color="#c084fc"/>
                   </linearGradient>
+                  <filter id="eGlow" x="-25%" y="-25%" width="150%" height="150%">
+                    <feGaussianBlur stdDeviation="2.4" result="blur"/>
+                    <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+                  </filter>
                 </defs>
-                <path d="M16 2.5L28 9.2V22.8L16 29.5L4 22.8V9.2L16 2.5Z" stroke="url(#eGrad)" stroke-width="2.2" fill="rgba(56,189,248,0.12)"/>
-                <path d="M11 11H21.5M11 16H19.5M11 21H21.5M11 11V21" stroke="url(#eGrad)" stroke-width="2.6" stroke-linecap="round"/>
+                <g filter="url(#eGlow)">
+                  <polygon points="32,5 9,18 18,23.5 32,15" fill="url(#hexCyan)" stroke="#cffafe" stroke-width="1.2"/>
+                  <polygon points="32,5 55,18 47.5,25.5 32,15" fill="#0ea5e9" stroke="#bae6fd" stroke-width="1.1"/>
+                  <polygon points="9,18 9,46 18,40.5 18,23.5" fill="url(#hexViolet)" stroke="#93c5fd" stroke-width="1.1"/>
+                  <polygon points="9,46 32,59 32,49 18,40.5" fill="#a855f7" stroke="#e9d5ff" stroke-width="1.1"/>
+                  <polygon points="32,59 55,46 55,36 32,49" fill="#2563eb" stroke="#7dd3fc" stroke-width="1.1"/>
+                  <polygon points="18,32 48,20.5 55,26.5 25,38" fill="#e0f2fe" stroke="#ffffff" stroke-width="1.2"/>
+                  <polygon points="18,32 25,38 55,26.5 50,33.5 18,40.5" fill="#38bdf8" opacity="0.88"/>
+                </g>
               </svg>
             </div>
             <div class="brand-text">

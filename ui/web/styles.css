@@ -13,22 +13,22 @@
 }
 
 :root {
-  --bg-deep: #040714;
-  --bg-navy: #070d22;
-  --bg-panel: rgba(10, 17, 42, 0.72);
-  --bg-panel-solid: #0b132e;
-  --bg-card: rgba(13, 22, 52, 0.68);
-  --blue-electric: #1d9bf0;
-  --cyan-neon: #22d3ee;
-  --purple-neon: #8b5cf6;
-  --violet-vivid: #a855f7;
+  --bg-deep: #020614;
+  --bg-navy: #050d26;
+  --bg-panel: rgba(7, 15, 42, 0.80);
+  --bg-panel-solid: #07112f;
+  --bg-card: rgba(8, 18, 50, 0.78);
+  --blue-electric: #1d7afc;
+  --cyan-neon: #00e5ff;
+  --purple-neon: #9333ea;
+  --violet-vivid: #c084fc;
   --emerald-ok: #10b981;
   --rose-err: #f43f5e;
   --amber-warn: #f59e0b;
-  --text-main: #f8fafc;
-  --text-sub: #cbd5e1;
-  --text-muted: #7c90b2;
-  --sidebar-expanded: 242px;
+  --text-main: #ffffff;
+  --text-sub: #dbeafe;
+  --text-muted: #8aa4cc;
+  --sidebar-expanded: 240px;
   --sidebar-collapsed: 76px;
   --radius-lg: 16px;
   --radius-md: 12px;
@@ -64,9 +64,9 @@ html, body {
   display: flex;
   flex-direction: column;
   background:
-    radial-gradient(ellipse 68% 58% at 58% 52%, rgba(30, 64, 175, 0.28) 0%, rgba(139, 92, 246, 0.12) 38%, rgba(4, 7, 20, 0.96) 76%),
-    linear-gradient(135deg, #050919 0%, #070f28 50%, #090b20 100%);
-  border: 1.5px solid rgba(56, 189, 248, 0.42);
+    radial-gradient(ellipse 72% 62% at 52% 52%, rgba(14, 116, 233, 0.34) 0%, rgba(139, 92, 246, 0.18) 38%, rgba(2, 6, 20, 0.98) 76%),
+    linear-gradient(135deg, #020614 0%, #05102b 48%, #070a24 100%);
+  border: 1.5px solid rgba(34, 211, 238, 0.65);
   box-shadow:
     inset 0 0 36px rgba(56, 189, 248, 0.08),
     inset 0 1px 0 rgba(165, 243, 252, 0.55);
@@ -125,16 +125,11 @@ html, body {
 }
 
 .titlebar-mini-logo {
-  width: 17px;
-  height: 17px;
-  border-radius: 5px;
-  background: linear-gradient(135deg, #22d3ee, #3b82f6, #a855f7);
+  width: 19px;
+  height: 19px;
   display: grid;
   place-items: center;
-  font-size: 10px;
-  font-weight: 800;
-  color: #fff;
-  box-shadow: 0 0 10px rgba(34, 211, 238, 0.55);
+  filter: drop-shadow(0 0 6px rgba(34, 211, 238, 0.7));
 }
 
 .window-controls {
@@ -235,17 +230,15 @@ html, body {
 }
 
 .brand-hex {
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
   flex-shrink: 0;
   display: grid;
   place-items: center;
   border-radius: 12px;
-  background: linear-gradient(135deg, rgba(34, 211, 238, 0.22), rgba(59, 130, 246, 0.25), rgba(168, 85, 247, 0.28));
-  border: 1.5px solid rgba(56, 189, 248, 0.7);
-  box-shadow:
-    0 0 18px rgba(34, 211, 238, 0.42),
-    inset 0 0 12px rgba(168, 85, 247, 0.35);
+  background: radial-gradient(circle at 35% 30%, rgba(0, 229, 255, 0.22), rgba(29, 122, 252, 0.12) 60%, transparent 100%);
+  border: none;
+  box-shadow: none;
 }
 
 .brand-text {
@@ -353,13 +346,13 @@ html, body {
 
 .nav-item.active {
   color: #ffffff;
-  font-weight: 600;
-  background: linear-gradient(90deg, rgba(14, 165, 233, 0.34) 0%, rgba(79, 70, 229, 0.38) 58%, rgba(168, 85, 247, 0.30) 100%);
-  border: 1px solid rgba(56, 189, 248, 0.72);
+  font-weight: 700;
+  background: linear-gradient(90deg, rgba(124, 58, 237, 0.48) 0%, rgba(37, 99, 235, 0.62) 48%, rgba(0, 212, 255, 0.56) 100%);
+  border: 1.5px solid rgba(103, 232, 249, 0.88);
   box-shadow:
-    0 6px 20px rgba(14, 165, 233, 0.26),
-    0 0 14px rgba(139, 92, 246, 0.25),
-    inset 0 1px 0 rgba(165, 243, 252, 0.45);
+    0 8px 24px rgba(14, 165, 233, 0.42),
+    0 0 18px rgba(168, 85, 247, 0.36),
+    inset 0 1px 0 rgba(224, 242, 254, 0.72);
 }
 
 .nav-item.active::before {
@@ -632,8 +625,8 @@ html, body {
   color: #e2e8f0;
   white-space: nowrap;
   position: relative;
-  background: linear-gradient(90deg, rgba(12, 24, 58, 0.88) 0%, rgba(28, 19, 68, 0.85) 100%);
-  border: 1px solid rgba(56, 189, 248, 0.6);
+  background: linear-gradient(90deg, rgba(8, 30, 74, 0.92) 0%, rgba(32, 22, 84, 0.92) 100%);
+  border: 1.5px solid rgba(56, 220, 255, 0.82);
   box-shadow:
     0 6px 20px rgba(0, 0, 0, 0.45),
     0 0 14px rgba(139, 92, 246, 0.26),
@@ -719,20 +712,22 @@ html, body {
   flex-direction: column;
 }
 
-/* ===== PAGE 1: DASHBOARD (ALWAYS-CENTERED AI ORB & COMMAND BAR + RIGHT INDEPENDENTLY-RESIZABLE PANELS) ===== */
+/* ===== PAGE 1: DASHBOARD — NON-OVERLAPPING CENTERED AI STAGE + INDEPENDENTLY-RESIZABLE RIGHT PANELS ===== */
 #page-dashboard {
   position: relative;
-  flex-direction: column;
-  align-items: center;
+  flex-direction: row;
+  align-items: stretch;
   justify-content: space-between;
-  padding: 18px 22px 16px 22px;
+  padding: 16px 18px 16px 18px;
+  gap: 16px;
   overflow: hidden;
 }
 
 .dash-main-stage {
   position: relative;
   z-index: 5;
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 360px;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -740,23 +735,21 @@ html, body {
   justify-content: space-between;
 }
 
-/* Right Floating Overlay Column: Does NOT push AI Orb or Command Bar off-center! */
+/* Right Panels Column sits BESIDE .dash-main-stage (never overlaps Greeting, Orb, Waveform, or Command Bar!) */
 .dash-right-column {
-  position: absolute;
-  top: 14px;
-  right: 16px;
-  bottom: 16px;
+  position: relative;
   z-index: 12;
+  flex: 0 0 auto;
+  height: 100%;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 10px;
-  max-width: calc(100% - 40px);
+  max-width: 52%;
   overflow-y: auto;
   overflow-x: visible;
-  padding-left: 10px;
+  padding-left: 6px;
   padding-right: 2px;
-  pointer-events: none;
 }
 
 .dash-right-column::-webkit-scrollbar {
@@ -848,7 +841,7 @@ html, body {
   padding: 12px 14px 14px 14px;
   border-radius: 14px;
   background: linear-gradient(150deg, rgba(10, 20, 50, 0.88) 0%, rgba(16, 22, 58, 0.86) 55%, rgba(25, 16, 58, 0.86) 100%);
-  border: 1.5px solid rgba(56, 189, 248, 0.5);
+  border: 1.5px solid rgba(56, 189, 248, 0.68);
   box-shadow:
     0 14px 30px rgba(0, 0, 0, 0.62),
     0 0 18px rgba(56, 189, 248, 0.16),
@@ -1085,7 +1078,7 @@ html, body {
   padding: 14px 15px 15px 15px;
   border-radius: 15px;
   background: linear-gradient(155deg, rgba(10, 19, 48, 0.88) 0%, rgba(16, 20, 56, 0.86) 55%, rgba(28, 16, 62, 0.86) 100%);
-  border: 1.5px solid rgba(56, 189, 248, 0.56);
+  border: 1.5px solid rgba(34, 211, 238, 0.72);
   box-shadow:
     0 16px 38px rgba(0, 0, 0, 0.68),
     0 0 22px rgba(56, 189, 248, 0.18),
@@ -1353,7 +1346,7 @@ html, body {
 }
 
 .dash-greeting h1 {
-  font-size: clamp(22px, 2.5vw, 31px);
+  font-size: clamp(19px, 2.15vw, 29px);
   font-weight: 800;
   line-height: 1.28;
   letter-spacing: -0.3px;
@@ -1362,7 +1355,7 @@ html, body {
 }
 
 .dash-greeting .brand-hl {
-  background: linear-gradient(90deg, #38bdf8 0%, #60a5fa 45%, #c084fc 100%);
+  background: linear-gradient(90deg, #67e8f9 0%, #38bdf8 42%, #a855f7 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   filter: drop-shadow(0 0 12px rgba(56, 189, 248, 0.5));
@@ -1451,7 +1444,7 @@ html, body {
   height: 68px;
   border-radius: 50%;
   border: 2px solid rgba(165, 243, 252, 0.85);
-  background: radial-gradient(circle at 30% 25%, #38bdf8 0%, #2563eb 48%, #7c3aed 100%);
+  background: radial-gradient(circle at 30% 25%, #67e8f9 0%, #0ea5e9 34%, #2563eb 66%, #9333ea 100%);
   color: #ffffff;
   cursor: pointer;
   display: grid;
@@ -1534,8 +1527,8 @@ html, body {
   align-items: center;
   padding: 0 8px 0 14px;
   gap: 10px;
-  background: linear-gradient(90deg, rgba(10, 20, 50, 0.88) 0%, rgba(18, 22, 58, 0.88) 55%, rgba(28, 17, 62, 0.88) 100%);
-  border: 1.5px solid rgba(56, 189, 248, 0.65);
+  background: linear-gradient(90deg, rgba(7, 22, 58, 0.92) 0%, rgba(16, 22, 66, 0.92) 52%, rgba(36, 17, 74, 0.92) 100%);
+  border: 1.5px solid rgba(56, 220, 255, 0.82);
   box-shadow:
     0 14px 34px rgba(0, 0, 0, 0.68),
     0 0 20px rgba(56, 189, 248, 0.22),
@@ -1636,7 +1629,7 @@ html, body {
   padding: 12px 15px 15px 15px;
   border-radius: 14px;
   background: linear-gradient(145deg, rgba(10, 19, 48, 0.88), rgba(22, 16, 56, 0.84));
-  border: 1.5px solid rgba(139, 92, 246, 0.48);
+  border: 1.5px solid rgba(168, 85, 247, 0.70);
   box-shadow:
     0 14px 32px rgba(0, 0, 0, 0.65),
     0 0 18px rgba(99, 102, 241, 0.2),

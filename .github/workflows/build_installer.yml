@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Version tag (e.g. v26.12.17.22.01) - leave empty for build only'
+        description: 'Version tag (e.g. v26.12.17.22.03) - leave empty for build only'
         required: false
         default: ''
 
@@ -42,13 +42,13 @@ jobs:
       - name: Build Windows Installer (Inno Setup)
         shell: pwsh
         run: |
-          $ver = if ("${{ github.event.inputs.release_tag }}" -ne "") { "${{ github.event.inputs.release_tag }}".TrimStart('v') } elseif ("${{ github.ref_name }}".StartsWith("v") -or "${{ github.ref_name }}" -match "^\d+\.\d+") { "${{ github.ref_name }}".TrimStart('v') } else { "26.12.17.22.01" }
+          $ver = if ("${{ github.event.inputs.release_tag }}" -ne "") { "${{ github.event.inputs.release_tag }}".TrimStart('v') } elseif ("${{ github.ref_name }}".StartsWith("v") -or "${{ github.ref_name }}" -match "^\d+\.\d+") { "${{ github.ref_name }}".TrimStart('v') } else { "26.12.17.22.03" }
           iscc "/DAppVersion=$ver" installer.iss
 
       - name: Upload Installer & EXE Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: EDDIE-26.12.17.22.01-Installer
+          name: EDDIE-26.12.17.22.03-Installer
           path: |
             installer_out/EDDIE_Setup.exe
 

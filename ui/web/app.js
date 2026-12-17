@@ -4,7 +4,7 @@
  */
 
 const state = {
-  version: "26.12.17.22.01",
+  version: "26.12.17.22.03",
   lang: "vi",
   activePage: "dashboard",
   sidebarCollapsed: false,
@@ -59,34 +59,47 @@ class HolographicOrbRenderer {
     this._initGeometry();
     this.resize();
     window.addEventListener("resize", () => this.resize());
-    document.addEventListener('visibilitychange', () => this.setVisible(!document.hidden));
+    const stageEl = document.getElementById("dash-main-stage");
+    if (stageEl && typeof ResizeObserver !== "undefined") {
+      this._ro = new ResizeObserver(() => this.resize());
+      this._ro.observe(stageEl);
+    }
+    document.addEventListener("visibilitychange", () => this.setVisible(!document.hidden));
     this._rafId = requestAnimationFrame((ts) => this._loop(ts));
   }
 
   _initGeometry() {
-    // 180 Fibonacci sphere points for the holographic network globe
-    const N = 170;
+    // 260 Fibonacci sphere points with bright continent-like clusters for a crisp holographic globe
+    const N = 260;
     const phi = Math.PI * (3 - Math.sqrt(5));
     for (let i = 0; i < N; i++) {
       const y = 1 - (i / (N - 1)) * 2;
       const r = Math.sqrt(Math.max(0, 1 - y * y));
       const theta = phi * i;
+      const x = Math.cos(theta) * r;
+      const z = Math.sin(theta) * r;
+      // Pseudo-continent density modulation so clusters glow brighter like a digital Earth
+      const cluster =
+        Math.sin(theta * 2.1 + y * 2.4) * Math.cos(theta * 1.4 - y * 3.1) +
+        0.4 * Math.sin(theta * 4.5 + y * 1.9);
+      const isBright = cluster > 0.22;
       this.globeDots.push({
-        x: Math.cos(theta) * r,
+        x,
         y,
-        z: Math.sin(theta) * r,
-        hue: i % 3 === 0 ? "#c084fc" : i % 2 === 0 ? "#22d3ee" : "#60a5fa",
+        z,
+        bright: isBright,
+        hue: isBright ? (i % 4 === 0 ? "#ffffff" : "#67e8f9") : (i % 3 === 0 ? "#c084fc" : "#38bdf8"),
       });
     }
-    // Floating neon stardust particles
-    for (let i = 0; i < 42; i++) {
+    // Floating luminous stardust particles
+    for (let i = 0; i < 48; i++) {
       this.particles.push({
         x: Math.random(),
         y: Math.random(),
-        size: 1 + Math.random() * 2.1,
-        speed: 0.0002 + Math.random() * 0.0005,
+        size: 1.0 + Math.random() * 2.2,
+        speed: 0.00025 + Math.random() * 0.00055,
         phase: Math.random() * Math.PI * 2,
-        color: i % 3 === 0 ? "#c084fc" : "#38bdf8",
+        color: i % 3 === 0 ? "#d946ef" : i % 2 === 0 ? "#67e8f9" : "#60a5fa",
       });
     }
   }
@@ -114,23 +127,26 @@ class HolographicOrbRenderer {
   }
 
   _drawEnergyRibbons(ctx, cx, cy, w, h, t) {
+    // Sweeping luminous cyan, electric blue, and vivid violet-magenta energy ribbons (matching Reference Image 2)
     const ribbons = [
-      { color: "rgba(34, 211, 238, 0.34)", width: 2.2, amp: 46, yOff: 52, phase: 0 },
-      { color: "rgba(59, 130, 246, 0.42)", width: 1.8, amp: 58, yOff: 38, phase: 0.9 },
-      { color: "rgba(168, 85, 247, 0.48)", width: 2.4, amp: 66, yOff: 22, phase: 1.8 },
-      { color: "rgba(192, 132, 252, 0.25)", width: 1.3, amp: 36, yOff: 66, phase: 2.6 },
+      { color: "rgba(0, 229, 255, 0.55)", glow: "#00e5ff", width: 2.6, amp: 44, yOff: 46, phase: 0.0 },
+      { color: "rgba(56, 189, 248, 0.72)", glow: "#38bdf8", width: 1.7, amp: 52, yOff: 36, phase: 0.55 },
+      { color: "rgba(37, 99, 235, 0.60)", glow: "#3b82f6", width: 3.2, amp: 60, yOff: 28, phase: 1.1 },
+      { color: "rgba(168, 85, 247, 0.72)", glow: "#a855f7", width: 2.8, amp: 64, yOff: 14, phase: 1.75 },
+      { color: "rgba(217, 70, 239, 0.45)", glow: "#d946ef", width: 1.6, amp: 48, yOff: 56, phase: 2.4 },
+      { color: "rgba(224, 242, 254, 0.75)", glow: "#67e8f9", width: 1.0, amp: 44, yOff: 44, phase: 0.05 },
     ];
     ctx.save();
     for (const r of ribbons) {
       ctx.beginPath();
       ctx.strokeStyle = r.color;
       ctx.lineWidth = r.width;
-      ctx.shadowBlur = 16;
-      ctx.shadowColor = r.color;
-      for (let x = 0; x <= w; x += 18) {
+      ctx.shadowBlur = 18;
+      ctx.shadowColor = r.glow;
+      for (let x = 0; x <= w; x += 16) {
         const nx = x / w;
-        const slope = (0.52 - nx) * 140;
-        const y = cy + r.yOff + slope + Math.sin(nx * 5.2 + t * 0.9 + r.phase) * r.amp;
+        const slope = (0.48 - nx) * 165;
+        const y = cy + r.yOff + slope + Math.sin(nx * 5.0 + t * 0.85 + r.phase) * r.amp;
         if (x === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
@@ -141,34 +157,48 @@ class HolographicOrbRenderer {
 
   _drawPedestal(ctx, cx, py, baseR, t, activeBoost) {
     ctx.save();
-    const rings = [
-      { rx: baseR * 1.95, ry: baseR * 0.42, c1: "#22d3ee", c2: "#a855f7", lw: 1.2, dash: [12, 8] },
-      { rx: baseR * 1.60, ry: baseR * 0.34, c1: "#38bdf8", c2: "#8b5cf6", lw: 1.8, dash: [] },
-      { rx: baseR * 1.26, ry: baseR * 0.26, c1: "#67e8f9", c2: "#c084fc", lw: 2.0, dash: [24, 6] },
-      { rx: baseR * 0.92, ry: baseR * 0.19, c1: "#22d3ee", c2: "#60a5fa", lw: 1.6, dash: [] },
-    ];
-    // Pedestal ambient floor glow
-    const floorGlow = ctx.createRadialGradient(cx, py, 8, cx, py, baseR * 2.1);
-    floorGlow.addColorStop(0, `rgba(56, 189, 248, ${0.32 + activeBoost * 0.15})`);
-    floorGlow.addColorStop(0.45, `rgba(139, 92, 246, ${0.18 + activeBoost * 0.08})`);
-    floorGlow.addColorStop(1, "rgba(4, 7, 20, 0)");
+    // Intense luminous cyan-violet floor reflection directly beneath the orb
+    const floorGlow = ctx.createRadialGradient(cx, py, 4, cx, py, baseR * 2.25);
+    floorGlow.addColorStop(0, `rgba(103, 232, 249, ${0.58 + activeBoost * 0.16})`);
+    floorGlow.addColorStop(0.28, `rgba(14, 165, 233, ${0.34 + activeBoost * 0.1})`);
+    floorGlow.addColorStop(0.62, `rgba(147, 51, 234, ${0.22 + activeBoost * 0.08})`);
+    floorGlow.addColorStop(1, "rgba(2, 6, 20, 0)");
     ctx.fillStyle = floorGlow;
     ctx.beginPath();
-    ctx.ellipse(cx, py, baseR * 2.1, baseR * 0.52, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, py, baseR * 2.25, baseR * 0.56, 0, 0, Math.PI * 2);
     ctx.fill();
+
+    // Subtle radial tech rays on the holographic platform
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.18)";
+    ctx.lineWidth = 1;
+    for (let k = 0; k < 12; k++) {
+      const a = (Math.PI * 2 * k) / 12 + t * 0.08;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * baseR * 0.65, py + Math.sin(a) * baseR * 0.14);
+      ctx.lineTo(cx + Math.cos(a) * baseR * 2.08, py + Math.sin(a) * baseR * 0.45);
+      ctx.stroke();
+    }
+
+    const rings = [
+      { rx: baseR * 2.02, ry: baseR * 0.43, c1: "#00e5ff", c2: "#d946ef", lw: 1.5, dash: [18, 10] },
+      { rx: baseR * 1.66, ry: baseR * 0.35, c1: "#38bdf8", c2: "#a855f7", lw: 2.2, dash: [] },
+      { rx: baseR * 1.32, ry: baseR * 0.27, c1: "#a5f3fc", c2: "#c084fc", lw: 2.3, dash: [28, 7] },
+      { rx: baseR * 0.96, ry: baseR * 0.20, c1: "#67e8f9", c2: "#3b82f6", lw: 2.0, dash: [] },
+      { rx: baseR * 0.58, ry: baseR * 0.12, c1: "#ffffff", c2: "#22d3ee", lw: 1.6, dash: [] },
+    ];
 
     rings.forEach((r, idx) => {
       const grad = ctx.createLinearGradient(cx - r.rx, py, cx + r.rx, py);
       grad.addColorStop(0, r.c1);
-      grad.addColorStop(0.5, "#3b82f6");
+      grad.addColorStop(0.45, "#3b82f6");
       grad.addColorStop(1, r.c2);
       ctx.beginPath();
       ctx.setLineDash(r.dash);
-      ctx.lineDashOffset = (idx % 2 === 0 ? 1 : -1) * t * 18;
+      ctx.lineDashOffset = (idx % 2 === 0 ? 1 : -1) * t * 22;
       ctx.strokeStyle = grad;
       ctx.lineWidth = r.lw;
-      ctx.shadowBlur = 14;
-      ctx.shadowColor = idx % 2 === 0 ? "#22d3ee" : "#a855f7";
+      ctx.shadowBlur = 16;
+      ctx.shadowColor = idx % 2 === 0 ? "#00e5ff" : "#a855f7";
       ctx.ellipse(cx, py, r.rx, r.ry, 0, 0, Math.PI * 2);
       ctx.stroke();
     });
@@ -176,42 +206,140 @@ class HolographicOrbRenderer {
     ctx.restore();
   }
 
+  _drawCrystallineHexE(ctx, cx, cy, scaleR) {
+    // Exact 3D Faceted Isometric Crystalline Hexagonal 'E' emblem matching Reference Image 2
+    const P = (nx, ny) => [cx + nx * scaleR, cy + ny * scaleR];
+    const drawPoly = (pts, fillStyle, strokeStyle, lw = 1.4) => {
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.closePath();
+      if (fillStyle) {
+        ctx.fillStyle = fillStyle;
+        ctx.fill();
+      }
+      if (strokeStyle) {
+        ctx.strokeStyle = strokeStyle;
+        ctx.lineWidth = lw;
+        ctx.stroke();
+      }
+    };
+
+    const fTopLeft = [P(0.0, -0.88), P(-0.76, -0.44), P(-0.47, -0.27), P(0.0, -0.55)];
+    const fTopRight = [P(0.0, -0.88), P(0.76, -0.44), P(0.56, -0.21), P(0.0, -0.55)];
+    const fLeftSpine = [P(-0.76, -0.44), P(-0.76, 0.44), P(-0.47, 0.27), P(-0.47, -0.27)];
+    const fBotLeft = [P(-0.76, 0.44), P(0.0, 0.88), P(0.0, 0.55), P(-0.47, 0.27)];
+    const fBotRight = [P(0.0, 0.88), P(0.76, 0.44), P(0.76, 0.14), P(0.0, 0.55)];
+    const fMidTop = [P(-0.47, 0.02), P(0.52, -0.31), P(0.76, -0.14), P(-0.24, 0.19)];
+    const fMidBot = [P(-0.47, 0.02), P(-0.24, 0.19), P(0.76, -0.14), P(0.62, 0.05), P(-0.47, 0.27)];
+
+    ctx.save();
+    // Bright neon crystal glow
+    ctx.shadowBlur = 26;
+    ctx.shadowColor = "#00e5ff";
+
+    // Inner dark glass hexagon silhouette for 3D depth contrast
+    const innerHex = [P(0, -0.56), P(0.49, -0.28), P(0.49, 0.28), P(0, 0.56), P(-0.49, 0.28), P(-0.49, -0.28)];
+    drawPoly(innerHex, "rgba(6, 18, 52, 0.62)", null);
+
+    // Paint faceted faces with vivid gradients
+    const gSpine = ctx.createLinearGradient(...P(-0.76, -0.44), ...P(-0.47, 0.44));
+    gSpine.addColorStop(0, "#38bdf8");
+    gSpine.addColorStop(0.55, "#4f46e5");
+    gSpine.addColorStop(1, "#a855f7");
+    drawPoly(fLeftSpine, gSpine, "rgba(186, 230, 253, 0.85)", 1.3);
+
+    const gBotL = ctx.createLinearGradient(...P(-0.76, 0.44), ...P(0, 0.88));
+    gBotL.addColorStop(0, "#c084fc");
+    gBotL.addColorStop(1, "#7c3aed");
+    ctx.shadowColor = "#c084fc";
+    drawPoly(fBotLeft, gBotL, "rgba(233, 213, 255, 0.9)", 1.4);
+
+    const gBotR = ctx.createLinearGradient(...P(0, 0.88), ...P(0.76, 0.14));
+    gBotR.addColorStop(0, "#3b82f6");
+    gBotR.addColorStop(1, "#22d3ee");
+    ctx.shadowColor = "#38bdf8";
+    drawPoly(fBotRight, gBotR, "rgba(165, 243, 252, 0.9)", 1.4);
+
+    const gTopR = ctx.createLinearGradient(...P(0, -0.88), ...P(0.76, -0.44));
+    gTopR.addColorStop(0, "#67e8f9");
+    gTopR.addColorStop(1, "#0284c7");
+    drawPoly(fTopRight, gTopR, "rgba(207, 250, 254, 0.9)", 1.4);
+
+    const gTopL = ctx.createLinearGradient(...P(0, -0.88), ...P(-0.76, -0.44));
+    gTopL.addColorStop(0, "#e0f2fe");
+    gTopL.addColorStop(0.5, "#22d3ee");
+    gTopL.addColorStop(1, "#38bdf8");
+    drawPoly(fTopLeft, gTopL, "#ffffff", 1.5);
+
+    drawPoly(fMidBot, "rgba(56, 189, 248, 0.88)", "rgba(165, 243, 252, 0.8)", 1.2);
+
+    const gMidTop = ctx.createLinearGradient(...P(-0.47, 0.02), ...P(0.76, -0.14));
+    gMidTop.addColorStop(0, "#cffafe");
+    gMidTop.addColorStop(0.5, "#ffffff");
+    gMidTop.addColorStop(1, "#67e8f9");
+    ctx.shadowColor = "#67e8f9";
+    drawPoly(fMidTop, gMidTop, "#ffffff", 1.6);
+
+    ctx.restore();
+  }
+
   _drawOrb(ctx, cx, cy, R, t, mode) {
-    const speed = mode === "processing" ? 2.4 : mode === "listening" ? 1.7 : 0.75;
-    const pulse = 1 + Math.sin(t * (mode === "listening" ? 5 : 2.1)) * (mode === "listening" ? 0.045 : 0.018);
+    const speed = mode === "processing" ? 2.4 : mode === "listening" ? 1.7 : 0.78;
+    const pulse = 1 + Math.sin(t * (mode === "listening" ? 5 : 2.2)) * (mode === "listening" ? 0.042 : 0.016);
     const radius = R * pulse;
 
     ctx.save();
-    // Outer halo glow
-    const halo = ctx.createRadialGradient(cx, cy, radius * 0.25, cx, cy, radius * 1.9);
+    // Vivid outer atmosphere halo (bright cyan-blue + neon magenta-purple)
+    const halo = ctx.createRadialGradient(cx, cy, radius * 0.22, cx, cy, radius * 1.95);
     if (mode === "listening") {
-      halo.addColorStop(0, "rgba(52, 211, 153, 0.36)");
-      halo.addColorStop(0.42, "rgba(34, 211, 238, 0.24)");
-      halo.addColorStop(1, "rgba(4, 7, 20, 0)");
+      halo.addColorStop(0, "rgba(52, 211, 153, 0.48)");
+      halo.addColorStop(0.42, "rgba(0, 229, 255, 0.30)");
+      halo.addColorStop(1, "rgba(2, 6, 20, 0)");
     } else {
-      halo.addColorStop(0, "rgba(56, 189, 248, 0.34)");
-      halo.addColorStop(0.42, "rgba(139, 92, 246, 0.22)");
-      halo.addColorStop(1, "rgba(4, 7, 20, 0)");
+      halo.addColorStop(0, "rgba(0, 229, 255, 0.48)");
+      halo.addColorStop(0.38, "rgba(37, 99, 235, 0.32)");
+      halo.addColorStop(0.66, "rgba(168, 85, 247, 0.22)");
+      halo.addColorStop(1, "rgba(2, 6, 20, 0)");
     }
     ctx.fillStyle = halo;
     ctx.beginPath();
-    ctx.arc(cx, cy, radius * 1.9, 0, Math.PI * 2);
+    ctx.arc(cx, cy, radius * 1.95, 0, Math.PI * 2);
     ctx.fill();
 
-    // Inner glass sphere body
-    const bodyGrad = ctx.createRadialGradient(cx - radius * 0.28, cy - radius * 0.3, radius * 0.1, cx, cy, radius);
-    bodyGrad.addColorStop(0, "rgba(165, 243, 252, 0.36)");
-    bodyGrad.addColorStop(0.45, "rgba(37, 99, 235, 0.28)");
-    bodyGrad.addColorStop(0.82, "rgba(124, 58, 237, 0.32)");
-    bodyGrad.addColorStop(1, "rgba(34, 211, 238, 0.58)");
+    // Luminous inner 3D glass sphere body (rich bright cyan top-right + neon violet lower-left)
+    const bodyGrad = ctx.createRadialGradient(cx - radius * 0.26, cy - radius * 0.32, radius * 0.08, cx, cy, radius);
+    bodyGrad.addColorStop(0, "rgba(207, 250, 254, 0.56)");
+    bodyGrad.addColorStop(0.35, "rgba(14, 165, 233, 0.38)");
+    bodyGrad.addColorStop(0.74, "rgba(124, 58, 237, 0.42)");
+    bodyGrad.addColorStop(1, "rgba(0, 229, 255, 0.72)");
     ctx.fillStyle = bodyGrad;
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     ctx.fill();
 
-    // Holographic rotating 3D globe dots
-    const rotY = t * 0.45 * speed;
-    const rotX = 0.28;
+    // Subtle internal glowing latitude/longitude wireframe arcs clipped inside sphere
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 0.98, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.strokeStyle = "rgba(103, 232, 249, 0.24)";
+    ctx.lineWidth = 1.0;
+    for (let m = -2; m <= 2; m++) {
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + m * radius * 0.32, radius * Math.cos(m * 0.34), radius * 0.16, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    for (let l = 0; l < 4; l++) {
+      const ang = (Math.PI / 4) * l + t * 0.22;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, Math.abs(Math.cos(ang)) * radius, radius, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Rotating 3D holographic digital globe dots
+    const rotY = t * 0.42 * speed;
+    const rotX = 0.26;
     const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
     const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
 
@@ -220,23 +348,24 @@ class HolographicOrbRenderer {
       const z1 = p.x * sinY + p.z * cosY;
       const y2 = p.y * cosX - z1 * sinX;
       const z2 = p.y * sinX + z1 * cosX;
-      if (z2 < -0.35) continue;
-      const alpha = Math.max(0.12, (z2 + 0.5) * 0.62);
-      const px = cx + x1 * radius * 0.92;
-      const py = cy + y2 * radius * 0.92;
+      if (z2 < -0.3) continue;
+      const alpha = Math.min(1, Math.max(0.18, (z2 + 0.55) * (p.bright ? 0.85 : 0.48)));
+      const px = cx + x1 * radius * 0.93;
+      const py = cy + y2 * radius * 0.93;
       ctx.fillStyle = p.hue;
       ctx.globalAlpha = alpha;
       ctx.beginPath();
-      ctx.arc(px, py, z2 > 0.3 ? 1.85 : 1.15, 0, Math.PI * 2);
+      ctx.arc(px, py, p.bright ? 2.1 : 1.25, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
+    ctx.restore();
 
-    // 3 Glowing Tilted Orbital Rings + Orbiting Energy Nodes
+    // 3 Vivid Glowing Tilted Orbital Rings + Bright Orbiting Energy Nodes
     const orbits = [
-      { tilt: -0.42, rx: radius * 1.32, ry: radius * 0.46, color: "#22d3ee", phase: 0 },
-      { tilt: 0.48, rx: radius * 1.28, ry: radius * 0.44, color: "#c084fc", phase: 2.1 },
-      { tilt: 0.08, rx: radius * 1.16, ry: radius * 0.52, color: "#60a5fa", phase: 4.0 },
+      { tilt: -0.44, rx: radius * 1.34, ry: radius * 0.46, color: "#00e5ff", phase: 0 },
+      { tilt: 0.48, rx: radius * 1.30, ry: radius * 0.44, color: "#d946ef", phase: 2.1 },
+      { tilt: 0.06, rx: radius * 1.18, ry: radius * 0.52, color: "#60a5fa", phase: 4.0 },
     ];
     orbits.forEach((o, i) => {
       ctx.save();
@@ -244,81 +373,41 @@ class HolographicOrbRenderer {
       ctx.rotate(o.tilt + Math.sin(t * 0.35 + i) * 0.04);
       ctx.beginPath();
       ctx.strokeStyle = o.color;
-      ctx.globalAlpha = 0.72;
-      ctx.lineWidth = 1.6;
-      ctx.shadowBlur = 14;
+      ctx.globalAlpha = 0.86;
+      ctx.lineWidth = 1.85;
+      ctx.shadowBlur = 16;
       ctx.shadowColor = o.color;
       ctx.ellipse(0, 0, o.rx, o.ry, 0, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Orbiting bright node
       const ang = t * (1.1 + i * 0.3) * speed + o.phase;
       const nx = Math.cos(ang) * o.rx;
       const ny = Math.sin(ang) * o.ry;
       ctx.globalAlpha = 1;
       ctx.fillStyle = "#ffffff";
-      ctx.shadowBlur = 16;
+      ctx.shadowBlur = 18;
       ctx.beginPath();
-      ctx.arc(nx, ny, 3.6, 0, Math.PI * 2);
+      ctx.arc(nx, ny, 4.0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     });
 
-    // Crisp neon rim around orb
+    // Radiant double neon rim around the sphere
     const rimGrad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
-    rimGrad.addColorStop(0, "#67e8f9");
-    rimGrad.addColorStop(0.5, "#3b82f6");
-    rimGrad.addColorStop(1, "#c084fc");
+    rimGrad.addColorStop(0, "#a5f3fc");
+    rimGrad.addColorStop(0.38, "#00e5ff");
+    rimGrad.addColorStop(0.72, "#3b82f6");
+    rimGrad.addColorStop(1, "#e879f9");
     ctx.strokeStyle = rimGrad;
-    ctx.lineWidth = 2.4;
-    ctx.shadowBlur = 22;
-    ctx.shadowColor = "#38bdf8";
+    ctx.lineWidth = 2.8;
+    ctx.shadowBlur = 26;
+    ctx.shadowColor = "#00e5ff";
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Central Faceted Glowing Hexagonal 'E' Emblem
-    const s = radius * 0.46;
-    ctx.save();
-    ctx.translate(cx, cy);
-    const eGrad = ctx.createLinearGradient(-s, -s, s, s);
-    eGrad.addColorStop(0, "#a5f3fc");
-    eGrad.addColorStop(0.5, "#60a5fa");
-    eGrad.addColorStop(1, "#d8b4fe");
-
-    ctx.beginPath();
-    for (let k = 0; k < 6; k++) {
-      const a = (Math.PI / 3) * k - Math.PI / 2;
-      const hx = Math.cos(a) * s;
-      const hy = Math.sin(a) * s;
-      if (k === 0) ctx.moveTo(hx, hy);
-      else ctx.lineTo(hx, hy);
-    }
-    ctx.closePath();
-    ctx.fillStyle = "rgba(10, 22, 58, 0.72)";
-    ctx.fill();
-    ctx.lineWidth = 3.2;
-    ctx.strokeStyle = eGrad;
-    ctx.shadowBlur = 22;
-    ctx.shadowColor = "#22d3ee";
-    ctx.stroke();
-
-    // Stylized glowing 'E' inside hex
-    ctx.beginPath();
-    ctx.moveTo(s * 0.42, -s * 0.36);
-    ctx.lineTo(-s * 0.34, -s * 0.36);
-    ctx.lineTo(-s * 0.34, s * 0.36);
-    ctx.lineTo(s * 0.42, s * 0.36);
-    ctx.moveTo(-s * 0.34, 0);
-    ctx.lineTo(s * 0.34, 0);
-    ctx.lineWidth = Math.max(4.5, s * 0.17);
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.strokeStyle = eGrad;
-    ctx.shadowBlur = 24;
-    ctx.shadowColor = "#67e8f9";
-    ctx.stroke();
-    ctx.restore();
+    // Central 3D Faceted Crystalline Hexagonal 'E' Emblem
+    this._drawCrystallineHexE(ctx, cx, cy, radius * 0.52);
 
     ctx.restore();
   }
@@ -331,7 +420,7 @@ class HolographicOrbRenderer {
       const x = p.x * w + Math.sin(t + p.phase) * 8;
       const y = p.y * h;
       ctx.fillStyle = p.color;
-      ctx.globalAlpha = 0.25 + 0.45 * (0.5 + 0.5 * Math.sin(t * 2 + p.phase));
+      ctx.globalAlpha = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(t * 2 + p.phase));
       ctx.beginPath();
       ctx.arc(x, y, p.size, 0, Math.PI * 2);
       ctx.fill();
@@ -354,10 +443,15 @@ class HolographicOrbRenderer {
     if (state.activePage === "dashboard" && this.w > 0 && this.h > 0) {
       const ctx = this.ctx;
       ctx.clearRect(0, 0, this.w, this.h);
-      const cx = this.w * 0.5;
-      const orbR = Math.min(this.w, this.h) * 0.165;
-      const cy = this.h * 0.46;
-      const pedestalY = cy + orbR * 1.42;
+
+      // Căn chính giữa không gian mở giữa thanh bên trái và cột bảng bên phải (KHÔNG BAO GIỜ bị bảng che khuất!)
+      const stageEl = document.getElementById("dash-main-stage");
+      const stageW = stageEl && stageEl.clientWidth > 200 ? stageEl.clientWidth : this.w;
+      const stageLeft = stageEl ? stageEl.offsetLeft : 0;
+      const cx = stageLeft + stageW * 0.5;
+      const orbR = Math.max(58, Math.min(stageW * 0.24, this.h * 0.185));
+      const cy = this.h * 0.455;
+      const pedestalY = cy + orbR * 1.40;
       const boost = state.mode === "listening" || state.mode === "processing" ? 1 : 0;
 
       this._drawEnergyRibbons(ctx, cx, cy, this.w, this.h, this.t);
@@ -1099,6 +1193,7 @@ function initDashboardDragResizers() {
         panelEl.style.width = `${newW}px`;
         if (!state.config.dashboard_layout) state.config.dashboard_layout = { ...DEFAULT_DASH_LAYOUT };
         state.config.dashboard_layout[spec.field] = newW;
+        if (orbRenderer) orbRenderer.resize();
       };
 
       const onUp = () => {
@@ -1599,7 +1694,7 @@ async function hydrateFromPython() {
   if (!api()) return;
   try {
     const boot = await api().get_initial_state();
-    state.version = boot.version || "26.12.17.22.01";
+    state.version = boot.version || "26.12.17.22.03";
     state.voices = boot.voices || [];
     document.getElementById("titlebar-text").textContent = `EDDIE — v${state.version}`;
     applyConfigToShell(boot.config || {});
