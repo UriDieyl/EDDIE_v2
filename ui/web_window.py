@@ -33,11 +33,12 @@ try:
 except ImportError:
     keyboard = None
 
+from core.audio_devices import list_audio_devices
 from core.brain import AssistantBrain
 from core.config_manager import ConfigManager, get_resource_path
 from core.history_manager import HistoryManager
 from core.startup_manager import is_startup_enabled, set_startup_enabled
-from core.memory_optimizer import apply_webview2_memory_flags, trim_process_memory
+from core.memory_optimizer import apply_webview2_memory_flags, set_efficiency_mode, trim_process_memory
 from core.system_monitor import SystemHardwareMonitor
 from core.updater import GitHubUpdater
 from core.version import APP_VERSION
@@ -134,10 +135,8 @@ class EddieWebBridge:
         self._stop_metrics = threading.Event()
         self._hw_monitor = SystemHardwareMonitor()
         self._mic_calibrated_label = "Mic: Siêu nhạy"
-        self._voice.set_mic_options(
-            sensitivity=str(config.get("mic_sensitivity", "high")),
-            auto_gain=bool(config.get("mic_auto_gain", True)),
-        )
+        self._apply_voice_config_to_engine()
+        self._voice.set_web_audio_player(self._play_tts_in_webview)
 
         # Đồng bộ trạng thái Startup thực tế với Windows Registry
         actual_startup = is_startup_enabled()
@@ -188,6 +187,38 @@ class EddieWebBridge:
             self._window.evaluate_js(js_code)
         except Exception:
             pass
+
+    def _apply_voice_config_to_engine(self) -> None:
+        self._voice.set_audio_devices(
+            input_device_name=str(self._config.get("audio_input_device", "")),
+            output_device_name=str(self._config.get("audio_output_device", "")),
+        )
+        self._voice.set_mic_options(
+            sensitivity=str(self._config.get("mic_sensitivity", "high")),
+            auto_gain=bool(self._config.get("mic_auto_gain", True)),
+            gain_percent=int(self._config.get("mic_gain_percent", 180)),
+            auto_sensitivity=bool(self._config.get("mic_auto_sensitivity", True)),
+            manual_threshold=float(self._config.get("mic_manual_threshold", 42)),
+            sound_chime_enabled=bool(self._config.get("sound_chime_enabled", True)),
+        )
+
+    def _play_tts_in_webview(self, mp3_b64: str, output_device_name: str) -> bool:
+        if self._window is None or self._is_hidden:
+            return False
+        try:
+            payload = json.dumps({"b64": mp3_b64, "device_name": output_device_name}, ensure_ascii=False)
+            self._eval_js(f"window.eddiePlayTtsAudio && window.eddiePlayTtsAudio({payload})")
+            return True
+        except Exception:
+            return False
+
+    def _push_audio_level(self, level: float) -> None:
+        val = round(max(0.0, min(1.0, float(level))), 3)
+        self._eval_js(f"window.eddieOnAudioLevel && window.eddieOnAudioLevel({val})")
+
+    def _push_mic_test_level(self, data: Dict[str, Any]) -> None:
+        encoded = json.dumps(data, ensure_ascii=False)
+        self._eval_js(f"window.eddieOnMicTestLevel && window.eddieOnMicTestLevel({encoded})")
 
     def _push_status(self, mode: str, voice_text: str, sys_text: str) -> None:
         payload = json.dumps({"mode": mode, "voice_text": voice_text, "sys_text": sys_text}, ensure_ascii=False)
@@ -302,36 +333,57 @@ class EddieWebBridge:
 
     def _metrics_loop(self) -> None:
         tick = 0
+        self._stop_metrics.wait(3.0)
+        trim_process_memory(include_gc=True, include_children=True)
         while not self._stop_metrics.is_set():
             if self._is_hidden:
-                if tick % 12 == 0:
-                    trim_process_memory(include_gc=True)
+                if tick % 8 == 0:
+                    trim_process_memory(include_gc=True, include_children=True)
                 tick += 1
-                self._stop_metrics.wait(5.0)
+                self._stop_metrics.wait(6.0)
                 continue
             try:
-                snap = self._hw_monitor.get_snapshot(quick=False)
+                panels = self._config.get("dashboard_panels") or {}
+                show_sys = bool(panels.get("system", True))
+                snap = self._hw_monitor.get_snapshot(quick=False, include_gpu_temp=show_sys)
                 self._push_metrics(snap)
             except Exception:
                 pass
             tick += 1
-            if tick % 20 == 0:
-                trim_process_memory(include_gc=False)
-            self._stop_metrics.wait(3.0)
+            if tick % 12 == 0:
+                trim_process_memory(include_gc=False, include_children=True)
+            self._stop_metrics.wait(3.5)
 
     def _start_wake_word(self) -> None:
+        two_step = str(self._config.get("wake_activation_mode", "two_step")) != "direct"
+        pause_sec = float(self._config.get("speech_pause_threshold", 0.85))
         self._voice.start_wake_word(
             wake_words=self._config.get("wake_words", ["eddie"]),
             stt_mode=self._config.get("stt_language", "bilingual"),
             on_detected=lambda cmd: self._execute_command_async(cmd, source="voice", from_bg=self._is_hidden),
-            on_prompt_command=self._on_wake_prompt_only,
+            on_prompt_command=self._on_wake_listening_start,
             on_error=lambda err: self._push_message("system", "Hệ thống", err),
+            on_listening_start=self._on_wake_listening_start,
+            on_listening_end=self._on_wake_listening_end,
+            on_audio_level=self._push_audio_level,
+            two_step_only=two_step,
+            command_pause_sec=pause_sec,
         )
 
-    def _on_wake_prompt_only(self) -> None:
-        msg = "Tôi đang nghe." if self._config.get("language", "vi") == "vi" else "Listening."
-        self._notify_tray("EDDIE", msg)
-        self._speak_reply(msg)
+    def _on_wake_listening_start(self) -> None:
+        """Bật ngay hiệu ứng giao diện Micro + Sóng âm + AI Orb khi người dùng gọi tên 'EDDIE' bằng giọng nói."""
+        if self._is_hidden and not self._config.get("wake_silent_background", True):
+            self._show_window()
+        lang = self._config.get("language", "vi")
+        v_txt = "EDDIE đang nghe... Hãy nói yêu cầu của bạn!" if lang == "vi" else "EDDIE is listening... Speak your request!"
+        s_txt = "Hệ thống: Đang nghe" if lang == "vi" else "System: Listening"
+        self._push_status("listening", v_txt, s_txt)
+        if self._is_hidden:
+            self._notify_tray("EDDIE", v_txt)
+
+    def _on_wake_listening_end(self, got_command: bool) -> None:
+        if not got_command and not self._busy:
+            self._idle_status()
 
     def _register_global_hotkeys(self) -> None:
         if keyboard is None:
@@ -381,6 +433,7 @@ class EddieWebBridge:
             self._window.show()
             self._window.restore()
             self._is_hidden = False
+            set_efficiency_mode(False)
             self._eval_js("window.eddieOnVisibility && window.eddieOnVisibility(true)")
         except Exception:
             pass
@@ -399,6 +452,7 @@ class EddieWebBridge:
 
     def _quit_app(self) -> None:
         self._stop_metrics.set()
+        self._voice.stop_mic_test()
         self._voice.stop_wake_word()
         self._voice.cancel_listening()
         self._voice.stop_speaking()
@@ -488,6 +542,7 @@ class EddieWebBridge:
                     pause_threshold=pause_sec,
                     beep=True,
                     wake_words=self._config.get("wake_words", ["eddie"]),
+                    on_audio_level=self._push_audio_level,
                 )
             except Exception as exc:
                 ok, text = False, f"Lỗi thu âm: {exc}"
@@ -523,6 +578,7 @@ class EddieWebBridge:
             "version": APP_VERSION,
             "config": dict(self._config.data),
             "voices": AVAILABLE_TTS_VOICES,
+            "audio_devices": list_audio_devices(),
             "recent_history": self._history.get_recent(3),
             "metrics": snap,
             "welcome_messages": [
@@ -545,14 +601,10 @@ class EddieWebBridge:
             return dict(self._config.get("dashboard_layout", {}))
         cur = dict(self._config.get("dashboard_layout", {}))
         bounds = {
-            "right_column_width": (240, 680),
-            "answer_width": (240, 680),
+            "right_column_width": (240, 660),
             "answer_height": (130, 560),
-            "system_width": (240, 680),
             "system_height": (115, 340),
-            "quick_actions_width": (220, 680),
             "quick_actions_height": (90, 280),
-            "recent_width": (220, 680),
             "recent_height": (90, 280),
         }
         for key, (lo, hi) in bounds.items():
@@ -566,7 +618,9 @@ class EddieWebBridge:
 
     def window_minimize(self) -> None:
         if self._window is not None:
+            self._eval_js("window.eddieOnVisibility && window.eddieOnVisibility(false)")
             self._window.minimize()
+            threading.Timer(0.35, lambda: trim_process_memory(include_gc=True, include_children=True)).start()
 
     def window_toggle_maximize(self) -> None:
         """Phóng to vừa khít vùng làm việc (rcWork) — KHÔNG BAO GIỜ che mất thanh Windows Taskbar."""
@@ -613,7 +667,8 @@ class EddieWebBridge:
                 self._eval_js("window.eddieOnVisibility && window.eddieOnVisibility(false)")
                 self._window.hide()
                 self._is_hidden = True
-                threading.Timer(0.4, trim_process_memory).start()
+                set_efficiency_mode(True)
+                threading.Timer(0.35, lambda: trim_process_memory(include_gc=True, include_children=True)).start()
                 hk = self._config.get("voice_hotkey", "ctrl+alt+space")
                 self._notify_tray("EDDIE", f"Đang chạy ngầm. Nói 'EDDIE, <lệnh>' hoặc bấm {hk}.")
                 return
@@ -644,6 +699,7 @@ class EddieWebBridge:
 
     def stop_speaking(self) -> bool:
         self._voice.stop_speaking()
+        self._eval_js("window.eddieStopTtsAudio && window.eddieStopTtsAudio()")
         return True
 
     def calibrate_mic(self) -> bool:
@@ -660,6 +716,43 @@ class EddieWebBridge:
             self._idle_status()
 
         threading.Thread(target=worker, daemon=True).start()
+        return True
+
+    def get_audio_devices(self) -> Dict[str, Any]:
+        return list_audio_devices()
+
+    def live_update_audio_preview(self, payload: Dict[str, Any]) -> bool:
+        """Áp dụng tức thì thiết bị đầu vào/đầu ra, độ nhạy và mức Gain ngay khi người dùng chỉnh trong bảng Đàm thoại."""
+        if not isinstance(payload, dict):
+            return False
+        for k in (
+            "audio_input_device",
+            "audio_output_device",
+            "mic_sensitivity",
+            "mic_auto_gain",
+            "mic_gain_percent",
+            "mic_auto_sensitivity",
+            "mic_manual_threshold",
+            "sound_chime_enabled",
+        ):
+            if k in payload:
+                self._config.set(k, payload[k], auto_save=False)
+        self._apply_voice_config_to_engine()
+        return True
+
+    def start_mic_test(self, loopback: bool = True) -> bool:
+        return self._voice.start_mic_test(
+            loopback=bool(loopback),
+            on_level=self._push_mic_test_level,
+            on_error=lambda err: self._push_mic_test_level({"error": err, "stopped": True}),
+        )
+
+    def stop_mic_test(self) -> bool:
+        self._voice.stop_mic_test()
+        return True
+
+    def test_chime(self) -> bool:
+        self._voice.play_chime("listen", force=True)
         return True
 
     def test_voice(self, voice_id: str, rate: str) -> bool:
@@ -697,10 +790,7 @@ class EddieWebBridge:
 
         self._config.save()
         self._register_global_hotkeys()
-        self._voice.set_mic_options(
-            sensitivity=str(self._config.get("mic_sensitivity", "high")),
-            auto_gain=bool(self._config.get("mic_auto_gain", True)),
-        )
+        self._apply_voice_config_to_engine()
         self._prewarm_tts_cache()
         if self._config.get("wake_word_enabled", True):
             self._start_wake_word()

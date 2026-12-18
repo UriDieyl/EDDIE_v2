@@ -1,6 +1,6 @@
 """Điều khiển và tương tác trực tiếp với cửa sổ phần mềm đang mở trên Windows (Win32 API).
 Tối ưu bản 26.12.17.22.01:
-- Lazy-import pyautogui & pyperclip giúp tiết kiệm RAM khi khởi động.
+- Dùng thuần Win32 ctypes (core/win32_input.py) tiết kiệm tối đa dung lượng cài đặt & RAM.
 - Bảo vệ con trỏ chuột (lưu & khôi phục vị trí chuột) và LOẠI BỎ hoàn toàn thao tác nhảy chuột sang YouTube.
 - Hỗ trợ đóng gọn cửa sổ YouTube độc lập cũ bằng WM_CLOSE (không cướp chuột, không cướp phím).
 """
@@ -59,15 +59,13 @@ class POINT(ctypes.Structure):
     _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
 
 
-def _get_pyautogui():
-    import pyautogui
-    pyautogui.FAILSAFE = True
-    return pyautogui
-
-
-def _get_pyperclip():
-    import pyperclip
-    return pyperclip
+from core.win32_input import (
+    clipboard_get_text,
+    clipboard_set_text,
+    mouse_scroll,
+    press_hotkey,
+    press_key,
+)
 
 
 def get_cursor_pos() -> Optional[Tuple[int, int]]:
@@ -246,24 +244,15 @@ class WindowController:
 
     @staticmethod
     def paste_utf8_text(text: str, press_enter: bool = False) -> None:
-        pyautogui = _get_pyautogui()
-        pyperclip = _get_pyperclip()
-        old_clip = ""
-        try:
-            old_clip = pyperclip.paste()
-        except Exception:
-            pass
-        pyperclip.copy(text)
-        pyautogui.hotkey("ctrl", "v")
-        time.sleep(0.10)
+        old_clip = clipboard_get_text()
+        clipboard_set_text(text)
+        press_hotkey(["ctrl", "v"])
+        time.sleep(0.09)
         if press_enter:
-            pyautogui.press("enter")
-            time.sleep(0.08)
+            press_key("enter")
+            time.sleep(0.07)
         if old_clip:
-            try:
-                pyperclip.copy(old_clip)
-            except Exception:
-                pass
+            clipboard_set_text(old_clip)
 
     def interact_youtube_window(
         self,
@@ -273,7 +262,6 @@ class WindowController:
         auto_play_first: bool = True,
         restore_user_focus: bool = True,
     ) -> str:
-        pyautogui = _get_pyautogui()
         prev_cursor = get_cursor_pos()
         prev_hwnd = get_foreground_hwnd()
 
@@ -283,18 +271,18 @@ class WindowController:
 
         try:
             if exact_url and self.is_browser_window_title(title):
-                pyautogui.hotkey("ctrl", "l")
+                press_hotkey(["ctrl", "l"])
                 time.sleep(0.14)
                 self.paste_utf8_text(exact_url, press_enter=True)
                 return f'Đã mở thẳng video "{search_text}" ngay trên cửa sổ YouTube đang mở (không di chuyển chuột).'
 
-            pyautogui.press("esc")
+            press_key("esc")
             time.sleep(0.10)
-            pyautogui.press("/")
+            press_key("/")
             time.sleep(0.20)
-            pyautogui.hotkey("ctrl", "a")
+            press_hotkey(["ctrl", "a"])
             time.sleep(0.05)
-            pyautogui.press("backspace")
+            press_key("backspace")
             time.sleep(0.05)
             self.paste_utf8_text(search_text, press_enter=True)
             return f'Đã tìm kiếm "{search_text}" trong phần mềm YouTube đang mở (giữ nguyên vị trí chuột).'
@@ -305,7 +293,6 @@ class WindowController:
             set_cursor_pos(prev_cursor)
 
     def search_inside_window(self, win: Dict[str, object], app_hint: str, query: str) -> str:
-        pyautogui = _get_pyautogui()
         prev_cursor = get_cursor_pos()
         hwnd = int(win["hwnd"])
         title = str(win.get("title", app_hint))
@@ -319,11 +306,11 @@ class WindowController:
                     break
 
             if len(shortcut) == 1:
-                pyautogui.press(shortcut[0])
+                press_key(shortcut[0])
             else:
-                pyautogui.hotkey(*shortcut)
+                press_hotkey(shortcut)
             time.sleep(0.18)
-            pyautogui.hotkey("ctrl", "a")
+            press_hotkey(["ctrl", "a"])
             time.sleep(0.05)
             self.paste_utf8_text(query, press_enter=True)
             return f'Đã tìm "{query}" ngay trong cửa sổ "{title}".'
@@ -342,7 +329,6 @@ class WindowController:
             set_cursor_pos(prev_cursor)
 
     def hotkey_inside_window(self, win: Dict[str, object], keys: List[str]) -> str:
-        pyautogui = _get_pyautogui()
         prev_cursor = get_cursor_pos()
         hwnd = int(win["hwnd"])
         title = str(win.get("title", ""))
@@ -352,15 +338,14 @@ class WindowController:
         self.focus_window(hwnd)
         try:
             if len(cleaned) == 1:
-                pyautogui.press(cleaned[0])
+                press_key(cleaned[0])
             else:
-                pyautogui.hotkey(*cleaned)
+                press_hotkey(cleaned)
             return f'Đã bấm phím {" + ".join(cleaned)} trong cửa sổ "{title}".'
         finally:
             set_cursor_pos(prev_cursor)
 
     def control_media_in_window(self, action: str, target_win: Optional[Dict[str, object]] = None) -> str:
-        pyautogui = _get_pyautogui()
         prev_cursor = get_cursor_pos()
         prev_hwnd = get_foreground_hwnd()
         act = action.strip().lower()
@@ -376,36 +361,36 @@ class WindowController:
         try:
             if act in {"pause", "play", "toggle"}:
                 if is_yt:
-                    pyautogui.press("k")
+                    press_key("k")
                 else:
-                    pyautogui.press("playpause")
+                    press_key("playpause")
                 return f"Đã tạm dừng / tiếp tục phát trên {title}."
             if act == "next":
                 if is_yt:
-                    pyautogui.hotkey("shift", "n")
+                    press_hotkey(["shift", "n"])
                 else:
-                    pyautogui.press("nexttrack")
+                    press_key("nexttrack")
                 return f"Đã chuyển sang video/bài tiếp theo trên {title}."
             if act == "prev":
                 if is_yt:
-                    pyautogui.hotkey("alt", "left")
+                    press_hotkey(["alt", "left"])
                 else:
-                    pyautogui.press("prevtrack")
+                    press_key("prevtrack")
                 return f"Đã quay lại video/trang trước trên {title}."
             if act == "fullscreen":
-                pyautogui.press("f" if is_yt else "f11")
+                press_key("f" if is_yt else "f11")
                 return f"Đã bật/tắt chế độ toàn màn hình trên {title}."
             if act == "mute_video":
-                pyautogui.press("m")
+                press_key("m")
                 return f"Đã bật/tắt tiếng video trên {title}."
             if act == "scroll_down":
-                pyautogui.scroll(-550)
+                mouse_scroll(-550)
                 return f"Đã cuộn xuống trên {title}."
             if act == "scroll_up":
-                pyautogui.scroll(550)
+                mouse_scroll(550)
                 return f"Đã cuộn lên trên {title}."
             if act == "back":
-                pyautogui.hotkey("alt", "left")
+                press_hotkey(["alt", "left"])
                 return f"Đã quay lại trang trước trên {title}."
             return f"Không hỗ trợ thao tác '{action}'."
         finally:

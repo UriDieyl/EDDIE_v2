@@ -1,13 +1,8 @@
 pywebview>=5.1
-customtkinter>=5.2.2
 pystray>=0.19.5
 Pillow>=10.0.0
 keyboard>=0.13.5
-pyautogui>=0.9.54
-pyperclip>=1.8.2
 psutil>=5.9.8
-screen-brightness-control>=0.23.0
 SpeechRecognition>=3.10.4
-pyttsx3>=2.90
 edge-tts>=6.1.12
 PyAudio>=0.2.14

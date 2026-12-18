@@ -26,7 +26,7 @@
             <polygon points="18,32.5 47,22 54,27.5 25,38" fill="#cffafe"/>
           </svg>
         </div>
-        <span id="titlebar-text">EDDIE AI — Desktop Dashboard v26.12.17.23.02</span>
+        <span id="titlebar-text">EDDIE AI — Desktop Dashboard v26.12.18.17.01</span>
       </div>
       <div class="window-controls">
         <button class="win-btn" id="btn-win-min" title="Thu nhỏ">&#8211;</button>
@@ -288,6 +288,7 @@
             </div>
 
             <!-- Right Column: 4 Toggleable & Individually Resizable Dashboard Panels -->
+            <div class="col-resize-handle" id="col-resize-handle" title="Kéo trái / phải để chỉnh chiều ngang đồng bộ tất cả bảng bên phải"></div>
             <aside class="dash-right-column" id="dash-right-column">
               <!-- PANEL 1: AI Answer Panel -->
               <div class="dash-panel answer-panel-card" id="answer-panel-card" data-panel-key="answer">
@@ -317,7 +318,7 @@
                 </div>
 
                 <div class="answer-sources" id="answer-sources"></div>
-                <div class="panel-resize-left" data-resize-width-panel="answer" title="Kéo trái / phải để chỉnh chiều ngang bảng này"></div>
+                <div class="panel-resize-left" data-resize-width-panel="answer" title="Kéo trái / phải để chỉnh chiều ngang đồng bộ tất cả bảng bên phải"></div>
                 <div class="panel-resize-handle" data-resize-panel="answer" title="Kéo lên / xuống để chỉnh chiều cao bảng này"></div>
               </div>
 
@@ -368,7 +369,7 @@
                     <div class="hw-sub" id="hw-gpu-sub">Đồ họa</div>
                   </div>
                 </div>
-                <div class="panel-resize-left" data-resize-width-panel="system" title="Kéo trái / phải để chỉnh chiều ngang bảng này"></div>
+                <div class="panel-resize-left" data-resize-width-panel="system" title="Kéo trái / phải để chỉnh chiều ngang đồng bộ tất cả bảng bên phải"></div>
                 <div class="panel-resize-handle" data-resize-panel="system" title="Kéo lên / xuống để chỉnh chiều cao bảng này"></div>
               </div>
 
@@ -384,7 +385,7 @@
                   <button class="recent-preview-link" id="btn-open-tasks-from-quick">Tác vụ &#8594;</button>
                 </div>
                 <div class="quick-actions-grid scroll-area" id="quick-actions-grid"></div>
-                <div class="panel-resize-left" data-resize-width-panel="quick_actions" title="Kéo trái / phải để chỉnh chiều ngang bảng này"></div>
+                <div class="panel-resize-left" data-resize-width-panel="quick_actions" title="Kéo trái / phải để chỉnh chiều ngang đồng bộ tất cả bảng bên phải"></div>
                 <div class="panel-resize-handle" data-resize-panel="quick_actions" title="Kéo lên / xuống để chỉnh chiều cao bảng này"></div>
               </div>
 
@@ -402,7 +403,7 @@
                 <ul class="recent-preview-list scroll-area" id="recent-preview-list">
                   <li><span class="recent-dot"></span><span>Chưa có hoạt động nào</span></li>
                 </ul>
-                <div class="panel-resize-left" data-resize-width-panel="recent" title="Kéo trái / phải để chỉnh chiều ngang bảng này"></div>
+                <div class="panel-resize-left" data-resize-width-panel="recent" title="Kéo trái / phải để chỉnh chiều ngang đồng bộ tất cả bảng bên phải"></div>
                 <div class="panel-resize-handle" data-resize-panel="recent" title="Kéo lên / xuống để chỉnh chiều cao bảng này"></div>
               </div>
             </aside>
@@ -422,7 +423,8 @@
                   </select>
 
                   <select class="form-select" id="quick-stt-select">
-                    <option value="bilingual">Nghe: Song ngữ (Việt + Anh)</option>
+                    <option value="bilingual">Nghe: Song ngữ thông minh (Việt + Anh)</option>
+                    <option value="bilingual_vi">Nghe: Song ngữ (Ưu tiên Việt)</option>
                     <option value="vi-VN">Nghe: Tiếng Việt (vi-VN)</option>
                     <option value="en-US">Nghe: English (en-US)</option>
                   </select>
@@ -546,297 +548,410 @@
             </div>
           </section>
 
-          <!-- PAGE 6: SETTINGS -->
-          <section class="page" id="page-settings">
-            <div class="subpage-wrap">
-              <div class="grid-2">
-                <!-- Card 1: Giao diện & Bảng hiển thị Dashboard -->
-                <div class="glass-card" style="grid-column: 1 / -1;">
-                  <div class="card-title">
-                    <span class="accent">1. Giao diện & Bảng hiển thị Dashboard</span>
-                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                      <button class="btn" id="btn-layout-compact">Bố cục Gọn</button>
-                      <button class="btn" id="btn-layout-standard">Tiêu chuẩn</button>
-                      <button class="btn" id="btn-layout-wide">Rộng</button>
-                      <button class="btn" id="btn-layout-reset">Khôi phục mặc định</button>
-                    </div>
+        </main>
+      </div>
+    </div>
+
+    <!-- DISCORD-STYLE SETTINGS SUB-WINDOW MODAL (Left Category List + Right Content Panel) -->
+    <div class="settings-modal-overlay" id="settings-modal-overlay" aria-hidden="true">
+      <div class="settings-modal-window" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+        <!-- Left Category Column -->
+        <aside class="settings-cat-sidebar">
+          <div class="settings-cat-group">Người dùng & Giao diện</div>
+          <button class="settings-cat-btn active" data-settings-tab="profile">Hồ sơ & Ngôn ngữ</button>
+          <button class="settings-cat-btn" data-settings-tab="appearance">Giao diện & Bảng</button>
+
+          <div class="settings-cat-group">Giọng nói & Âm thanh</div>
+          <button class="settings-cat-btn" data-settings-tab="voice">Đàm thoại & Mic</button>
+          <button class="settings-cat-btn" data-settings-tab="hotkeys">Phím tắt & Gọi rảnh tay</button>
+
+          <div class="settings-cat-group">Hệ thống & Trí tuệ AI</div>
+          <button class="settings-cat-btn" data-settings-tab="apps">Phần mềm & Tương tác</button>
+          <button class="settings-cat-btn" data-settings-tab="ai">Bộ não AI & API</button>
+          <button class="settings-cat-btn" data-settings-tab="update">Cập nhật GitHub</button>
+
+          <div class="settings-cat-version">
+            <div><strong style="color:#67e8f9;">EDDIE Assistant</strong></div>
+            <div id="settings-version-label">Phiên bản v26.12.18.17.01</div>
+          </div>
+        </aside>
+
+        <!-- Right Content Panel -->
+        <div class="settings-content-area">
+          <div class="settings-content-header">
+            <div class="settings-content-title" id="settings-modal-title">Hồ sơ & Ngôn ngữ</div>
+            <div class="settings-esc-wrap">
+              <span class="settings-esc-hint">ESC</span>
+              <button class="settings-esc-btn" id="btn-close-settings" title="Đóng cài đặt (Esc)">&#10005;</button>
+            </div>
+          </div>
+
+          <div class="settings-pane-scroll scroll-area">
+            <!-- TAB 1: HỒ SƠ & NGÔN NGỮ -->
+            <div class="settings-pane active" id="settings-pane-profile">
+              <div class="glass-card">
+                <div class="card-title"><span class="accent">Thông tin hồ sơ cá nhân</span></div>
+                <div class="grid-2">
+                  <div class="form-row">
+                    <label>Tên hiển thị hồ sơ</label>
+                    <input class="form-input" id="set-user-name" />
                   </div>
-
-                  <div class="grid-2">
-                    <div>
-                      <div class="grid-2">
-                        <div class="form-row">
-                          <label>Tên hiển thị hồ sơ</label>
-                          <input class="form-input" id="set-user-name" />
-                        </div>
-                        <div class="form-row">
-                          <label>Nhãn gói / vai trò</label>
-                          <input class="form-input" id="set-user-plan" />
-                        </div>
-                      </div>
-                      <div class="form-row">
-                        <label>Ngôn ngữ giao diện</label>
-                        <select class="form-select" id="set-language">
-                          <option value="vi">Tiếng Việt</option>
-                          <option value="en">English</option>
-                        </select>
-                      </div>
-
-                      <div style="font-size:11.5px; font-weight:700; color:#67e8f9; margin:10px 0 4px 0;">Tùy chọn mở các bảng trên Trang chủ:</div>
-                      <div class="toggle-row">
-                        <span>Bảng Câu trả lời AI</span>
-                        <label class="switch"><input type="checkbox" id="set-panel-answer" /><span class="slider"></span></label>
-                      </div>
-                      <div class="toggle-row">
-                        <span>Bảng Tổng quan hệ thống (CPU, RAM, GPU & Nhiệt độ)</span>
-                        <label class="switch"><input type="checkbox" id="set-panel-system" /><span class="slider"></span></label>
-                      </div>
-                      <div class="toggle-row">
-                        <span>Bảng Gợi ý mở nhanh</span>
-                        <label class="switch"><input type="checkbox" id="set-panel-quick" /><span class="slider"></span></label>
-                      </div>
-                      <div class="toggle-row">
-                        <span>Bảng Lịch sử hoạt động gần đây</span>
-                        <label class="switch"><input type="checkbox" id="set-panel-recent" /><span class="slider"></span></label>
-                      </div>
-                    </div>
-
-                    <div>
-                      <div style="font-size:11.5px; font-weight:700; color:#c084fc; margin:0 0 8px 0;">Chỉnh chiều ngang & chiều cao từng bảng (hoặc kéo trực tiếp viền trái/đáy trên Trang chủ):</div>
-                      <div class="grid-2">
-                        <div class="range-row">
-                          <div class="range-label-line"><span>Ngang: Câu trả lời AI</span><span class="range-val-badge" id="val-w-answer">360 px</span></div>
-                          <input class="form-range" type="range" id="set-w-answer" min="240" max="660" step="4" />
-                        </div>
-                        <div class="range-row">
-                          <div class="range-label-line"><span>Cao: Câu trả lời AI</span><span class="range-val-badge" id="val-h-answer">235 px</span></div>
-                          <input class="form-range" type="range" id="set-h-answer" min="130" max="540" step="5" />
-                        </div>
-                      </div>
-                      <div class="grid-2">
-                        <div class="range-row">
-                          <div class="range-label-line"><span>Ngang: Tổng quan HT</span><span class="range-val-badge" id="val-w-system">360 px</span></div>
-                          <input class="form-range" type="range" id="set-w-system" min="240" max="660" step="4" />
-                        </div>
-                        <div class="range-row">
-                          <div class="range-label-line"><span>Cao: Tổng quan HT</span><span class="range-val-badge" id="val-h-system">148 px</span></div>
-                          <input class="form-range" type="range" id="set-h-system" min="115" max="320" step="5" />
-                        </div>
-                      </div>
-                      <div class="grid-2">
-                        <div class="range-row">
-                          <div class="range-label-line"><span>Ngang: Gợi ý nhanh</span><span class="range-val-badge" id="val-w-quick">360 px</span></div>
-                          <input class="form-range" type="range" id="set-w-quick" min="220" max="660" step="4" />
-                        </div>
-                        <div class="range-row">
-                          <div class="range-label-line"><span>Cao: Gợi ý nhanh</span><span class="range-val-badge" id="val-h-quick">124 px</span></div>
-                          <input class="form-range" type="range" id="set-h-quick" min="90" max="260" step="5" />
-                        </div>
-                      </div>
-                      <div class="grid-2">
-                        <div class="range-row">
-                          <div class="range-label-line"><span>Ngang: Lịch sử</span><span class="range-val-badge" id="val-w-recent">360 px</span></div>
-                          <input class="form-range" type="range" id="set-w-recent" min="220" max="660" step="4" />
-                        </div>
-                        <div class="range-row">
-                          <div class="range-label-line"><span>Cao: Lịch sử</span><span class="range-val-badge" id="val-h-recent">124 px</span></div>
-                          <input class="form-range" type="range" id="set-h-recent" min="90" max="260" step="5" />
-                        </div>
-                      </div>
-                    </div>
+                  <div class="form-row">
+                    <label>Nhãn gói / vai trò</label>
+                    <input class="form-input" id="set-user-plan" />
                   </div>
                 </div>
-
-                <!-- Card 2: Giọng nói & Micro -->
-                <div class="glass-card">
-                  <div class="card-title"><span class="accent">2. Giọng nói & Micro</span></div>
-                  <div class="grid-2">
-                    <div class="form-row">
-                      <label>Chế độ nhận diện giọng nói</label>
-                      <select class="form-select" id="set-stt-lang">
-                        <option value="bilingual">Song ngữ (Việt + Anh)</option>
-                        <option value="vi-VN">Tiếng Việt (vi-VN)</option>
-                        <option value="en-US">English (en-US)</option>
-                      </select>
-                    </div>
-                    <div class="form-row">
-                      <label>Độ nhạy micro gọi EDDIE</label>
-                      <select class="form-select" id="set-mic-sens">
-                        <option value="high">Siêu nhạy (nói từ xa bàn làm việc)</option>
-                        <option value="normal">Cân bằng (phòng hơi ồn)</option>
-                        <option value="low">Thấp (phòng rất ồn)</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div class="toggle-row">
-                    <span>Tự động khuếch đại giọng nói nhỏ từ xa (AGC)</span>
-                    <label class="switch"><input type="checkbox" id="set-mic-agc" /><span class="slider"></span></label>
-                  </div>
-                  <div class="form-row">
-                    <label>Giọng đọc phản hồi</label>
-                    <select class="form-select" id="set-tts-voice"></select>
-                  </div>
-                  <div class="grid-2">
-                    <div class="form-row">
-                      <label>Ngôn ngữ đọc</label>
-                      <select class="form-select" id="set-tts-lang">
-                        <option value="vi-VN">Tiếng Việt (vi-VN)</option>
-                        <option value="en-US">English (en-US)</option>
-                        <option value="auto">Tự động</option>
-                      </select>
-                    </div>
-                    <div class="form-row">
-                      <label>Tốc độ đọc</label>
-                      <select class="form-select" id="set-tts-rate">
-                        <option value="+0%">Bình thường (+0%)</option>
-                        <option value="+10%">Nhanh nhẹ (+10%)</option>
-                        <option value="+15%">Nhanh khuyên dùng (+15%)</option>
-                        <option value="+25%">Rất nhanh (+25%)</option>
-                        <option value="+35%">Tối đa (+35%)</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div class="toggle-row">
-                    <span>Đọc phản hồi bằng giọng nói</span>
-                    <label class="switch"><input type="checkbox" id="set-tts-enabled" /><span class="slider"></span></label>
-                  </div>
-                  <div class="toggle-row">
-                    <span>Phản hồi âm thanh tức thì ngay khi nhận lệnh</span>
-                    <label class="switch"><input type="checkbox" id="set-instant-ack" /><span class="slider"></span></label>
-                  </div>
-                  <div style="margin-top:10px;">
-                    <button class="btn" id="btn-test-voice">Nghe thử giọng đọc (tức thì)</button>
-                  </div>
-                </div>
-
-                <!-- Card 2: Tương tác ứng dụng & YouTube & TFT -->
-                <div class="glass-card">
-                  <div class="card-title"><span class="accent">3. Ưu tiên phần mềm & Tương tác toàn hệ thống</span></div>
-                  <div class="toggle-row">
-                    <span>Ưu tiên mở phần mềm / shortcut đã cài sẵn trên máy (áp dụng mọi ứng dụng)</span>
-                    <label class="switch"><input type="checkbox" id="set-prefer-installed" /><span class="slider"></span></label>
-                  </div>
-                  <div class="toggle-row">
-                    <span>Ưu tiên tương tác trực tiếp trên phần mềm đang mở (mọi ứng dụng)</span>
-                    <label class="switch"><input type="checkbox" id="set-reuse-open" /><span class="slider"></span></label>
-                  </div>
-                  <div class="toggle-row">
-                    <span>Không làm nhảy con trỏ chuột & giữ nguyên phần mềm đang làm việc khi mở YouTube/web</span>
-                    <label class="switch"><input type="checkbox" id="set-non-intrusive" /><span class="slider"></span></label>
-                  </div>
-                  <div class="toggle-row">
-                    <span>Quét lịch sử xem & playlist YouTube tìm video hay bật nhất</span>
-                    <label class="switch"><input type="checkbox" id="set-yt-history" /><span class="slider"></span></label>
-                  </div>
-                  <div class="toggle-row">
-                    <span>Dự phòng: Mở YouTube trong cửa sổ app riêng nếu chưa cài phần mềm</span>
-                    <label class="switch"><input type="checkbox" id="set-yt-app-win" /><span class="slider"></span></label>
-                  </div>
-                  <div class="toggle-row">
-                    <span>Cho phép nhìn màn hình khi hỏi tư vấn Game (TFT) / phần mềm</span>
-                    <label class="switch"><input type="checkbox" id="set-screen-assist" /><span class="slider"></span></label>
-                  </div>
-                  <div class="toggle-row">
-                    <span>Gọi rảnh tay chạy ngầm (ví dụ: "EDDIE, mở YouTube")</span>
-                    <label class="switch"><input type="checkbox" id="set-wake-enabled" /><span class="slider"></span></label>
-                  </div>
-                  <div class="toggle-row">
-                    <span>Giữ ẩn cửa sổ khi gọi ngầm ở khay hệ thống</span>
-                    <label class="switch"><input type="checkbox" id="set-silent-bg" /><span class="slider"></span></label>
-                  </div>
-                  <div class="toggle-row">
-                    <span>Khởi động cùng Windows (tự thu gọn khay hệ thống)</span>
-                    <label class="switch"><input type="checkbox" id="set-startup" /><span class="slider"></span></label>
-                  </div>
-                </div>
-
-                <!-- Card 3: Bộ não AI & Tiết kiệm API -->
-                <div class="glass-card">
-                  <div class="card-title"><span class="accent">4. Bộ não AI & Tiết kiệm API</span></div>
-                  <div class="form-row">
-                    <label>Chế độ bộ não</label>
-                    <select class="form-select" id="set-ai-provider">
-                      <option value="auto_smart">Tự động tiết kiệm API (Offline → Ollama → Gemini)</option>
-                      <option value="offline_only">Chỉ chạy Offline (0 API Key)</option>
-                      <option value="ollama_first">Ưu tiên Ollama cục bộ</option>
-                      <option value="gemini">Ưu tiên Gemini API</option>
-                      <option value="openai">OpenAI API</option>
-                    </select>
-                  </div>
-                  <div class="form-row">
-                    <label>Gemini API Key (Free tại aistudio.google.com)</label>
-                    <input class="form-input" id="set-gemini-key" type="password" />
-                  </div>
-                  <div class="form-row">
-                    <label>Model Gemini</label>
-                    <select class="form-select" id="set-gemini-model">
-                      <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Free Tier khuyên dùng)</option>
-                      <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
-                      <option value="gemini-3.8-flash">gemini-3.8-flash</option>
-                      <option value="gemini-3.6-flash">gemini-3.6-flash</option>
-                    </select>
-                  </div>
-                  <div class="grid-2">
-                    <div class="form-row">
-                      <label>Địa chỉ Ollama</label>
-                      <input class="form-input" id="set-ollama-url" />
-                    </div>
-                    <div class="form-row">
-                      <label>Model Ollama</label>
-                      <input class="form-input" id="set-ollama-model" />
-                    </div>
-                  </div>
-                  <div class="grid-2">
-                    <div class="form-row">
-                      <label>OpenAI API Key</label>
-                      <input class="form-input" id="set-openai-key" type="password" />
-                    </div>
-                    <div class="form-row">
-                      <label>Model OpenAI</label>
-                      <input class="form-input" id="set-openai-model" />
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Card 4: Phím tắt, Từ khóa gọi & Cập nhật GitHub -->
-                <div class="glass-card">
-                  <div class="card-title"><span class="accent">5. Phím tắt, Từ khóa & Cập nhật GitHub</span></div>
-                  <div class="form-row">
-                    <label>Từ khóa gọi rảnh tay (cách nhau bởi dấu phẩy)</label>
-                    <input class="form-input" id="set-wake-words" />
-                  </div>
-                  <div class="grid-2">
-                    <div class="form-row">
-                      <label>Phím tắt gọi giọng nói</label>
-                      <input class="form-input" id="set-voice-hk" />
-                    </div>
-                    <div class="form-row">
-                      <label>Phím tắt ẩn/hiện cửa sổ</label>
-                      <input class="form-input" id="set-toggle-hk" />
-                    </div>
-                  </div>
-                  <div class="form-row">
-                    <label>Thời gian im lặng tự ngắt câu (giây)</label>
-                    <input class="form-input" id="set-pause-sec" />
-                  </div>
-                  <div class="form-row">
-                    <label>Kho GitHub cập nhật (dạng user/repo)</label>
-                    <input class="form-input" id="set-github-repo" placeholder="vd: huyha/eddie-assistant" />
-                  </div>
-                  <div class="toggle-row">
-                    <span>Tự kiểm tra cập nhật mới khi mở phần mềm</span>
-                    <label class="switch"><input type="checkbox" id="set-auto-update" /><span class="slider"></span></label>
-                  </div>
-                  <div style="display:flex; gap:10px; margin-top:14px;">
-                    <button class="btn" id="btn-check-update-settings" style="flex:1; justify-content:center;">Kiểm tra & Cập nhật ngay</button>
-                    <button class="btn btn-primary" id="btn-save-settings" style="flex:1; justify-content:center;">Lưu toàn bộ cài đặt</button>
-                  </div>
-                  <div id="settings-feedback" style="margin-top:8px; font-size:12px; color:#34d399; min-height:18px;"></div>
+                <div class="form-row">
+                  <label>Ngôn ngữ giao diện</label>
+                  <select class="form-select" id="set-language">
+                    <option value="vi">Tiếng Việt</option>
+                    <option value="en">English</option>
+                  </select>
                 </div>
               </div>
             </div>
-          </section>
-        </main>
+
+            <!-- TAB 2: GIAO DIỆN & BẢNG HIỂN THỊ -->
+            <div class="settings-pane" id="settings-pane-appearance">
+              <div class="glass-card">
+                <div class="card-title">
+                  <span class="accent">Tùy chọn hiển thị các bảng trên Trang chủ</span>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <button class="btn" id="btn-layout-compact">Gọn</button>
+                    <button class="btn" id="btn-layout-standard">Tiêu chuẩn</button>
+                    <button class="btn" id="btn-layout-wide">Rộng</button>
+                    <button class="btn" id="btn-layout-reset">Mặc định</button>
+                  </div>
+                </div>
+                <div class="toggle-row">
+                  <span>Bảng Câu trả lời AI</span>
+                  <label class="switch"><input type="checkbox" id="set-panel-answer" /><span class="slider"></span></label>
+                </div>
+                <div class="toggle-row">
+                  <span>Bảng Tổng quan hệ thống (CPU, RAM, GPU & Nhiệt độ)</span>
+                  <label class="switch"><input type="checkbox" id="set-panel-system" /><span class="slider"></span></label>
+                </div>
+                <div class="toggle-row">
+                  <span>Bảng Gợi ý mở nhanh</span>
+                  <label class="switch"><input type="checkbox" id="set-panel-quick" /><span class="slider"></span></label>
+                </div>
+                <div class="toggle-row">
+                  <span>Bảng Lịch sử hoạt động gần đây</span>
+                  <label class="switch"><input type="checkbox" id="set-panel-recent" /><span class="slider"></span></label>
+                </div>
+              </div>
+
+              <div class="glass-card">
+                <div class="card-title"><span class="accent">Chiều ngang đồng bộ & Chiều cao từng bảng</span></div>
+                <div class="range-row" style="margin-bottom:14px;">
+                  <div class="range-label-line">
+                    <span>Chiều ngang đồng bộ tất cả bảng bên phải (hoặc kéo trực tiếp mép trái cột bảng)</span>
+                    <span class="range-val-badge" id="val-col-width">360 px</span>
+                  </div>
+                  <input class="form-range" type="range" id="set-col-width" min="240" max="660" step="4" />
+                </div>
+                <div class="grid-2">
+                  <div class="range-row">
+                    <div class="range-label-line"><span>Chiều cao: Câu trả lời AI</span><span class="range-val-badge" id="val-h-answer">235 px</span></div>
+                    <input class="form-range" type="range" id="set-h-answer" min="130" max="540" step="5" />
+                  </div>
+                  <div class="range-row">
+                    <div class="range-label-line"><span>Chiều cao: Tổng quan hệ thống</span><span class="range-val-badge" id="val-h-system">148 px</span></div>
+                    <input class="form-range" type="range" id="set-h-system" min="115" max="320" step="5" />
+                  </div>
+                  <div class="range-row">
+                    <div class="range-label-line"><span>Chiều cao: Gợi ý mở nhanh</span><span class="range-val-badge" id="val-h-quick">124 px</span></div>
+                    <input class="form-range" type="range" id="set-h-quick" min="90" max="260" step="5" />
+                  </div>
+                  <div class="range-row">
+                    <div class="range-label-line"><span>Chiều cao: Lịch sử hoạt động</span><span class="range-val-badge" id="val-h-recent">124 px</span></div>
+                    <input class="form-range" type="range" id="set-h-recent" min="90" max="260" step="5" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- TAB 3: ĐÀM THOẠI & MIC (DISCORD-STYLE AUDIO DEVICES + MIC TEST) -->
+            <div class="settings-pane" id="settings-pane-voice">
+              <div class="glass-card">
+                <div class="card-title">
+                  <span class="accent">Thiết bị Âm thanh (Đầu vào & Đầu ra)</span>
+                  <button class="btn" id="btn-refresh-audio-devices">Quét lại thiết bị</button>
+                </div>
+                <div class="grid-2">
+                  <div class="form-row">
+                    <label>Thiết bị đầu vào (Micro)</label>
+                    <select class="form-select" id="set-audio-input"></select>
+                  </div>
+                  <div class="form-row">
+                    <label>Thiết bị đầu ra (Loa / Tai nghe)</label>
+                    <select class="form-select" id="set-audio-output"></select>
+                  </div>
+                </div>
+
+                <!-- Live Mic Test Box (Discord-style) -->
+                <div class="mic-test-box">
+                  <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                    <div style="font-size:12.5px; font-weight:700; color:#f8fafc;">Kiểm tra Micro & Loa (Test Mic)</div>
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                      <label style="display:flex; align-items:center; gap:5px; font-size:11.5px; color:#cbd5e1; cursor:pointer;">
+                        <input type="checkbox" id="chk-mic-loopback" checked /> Nghe lại giọng (Loopback)
+                      </label>
+                      <button class="btn btn-primary" id="btn-mic-test-toggle">Bắt đầu kiểm tra Mic</button>
+                      <button class="btn" id="btn-test-chime">Thử tiếng "tít"</button>
+                    </div>
+                  </div>
+                  <div class="mic-meter-track">
+                    <div class="mic-meter-fill" id="mic-meter-fill"></div>
+                    <div class="mic-meter-threshold" id="mic-meter-threshold" title="Ngưỡng bắt giọng nói"></div>
+                  </div>
+                  <div class="mic-test-status">
+                    <span id="mic-test-status-text">Bấm "Bắt đầu kiểm tra Mic" và nói thử ở khoảng cách ngồi bình thường.</span>
+                    <span id="mic-test-rms-text" style="color:#67e8f9; font-weight:700;">0%</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="glass-card">
+                <div class="card-title"><span class="accent">Độ nhạy Micro, Khuếch đại & Nhận diện Song ngữ</span></div>
+                <div class="grid-2">
+                  <div class="range-row">
+                    <div class="range-label-line">
+                      <span>Khuếch đại đầu vào Micro (Gain Boost)</span>
+                      <span class="range-val-badge" id="val-mic-gain">180%</span>
+                    </div>
+                    <input class="form-range" type="range" id="set-mic-gain" min="80" max="400" step="10" />
+                  </div>
+                  <div class="form-row">
+                    <label>Mức độ nhạy nhận giọng nói</label>
+                    <select class="form-select" id="set-mic-sens">
+                      <option value="ultra">Cực nhạy (ngồi xa bàn / nói nhỏ)</option>
+                      <option value="high">Siêu nhạy (khuyên dùng)</option>
+                      <option value="normal">Cân bằng (phòng hơi ồn)</option>
+                      <option value="low">Thấp (phòng rất ồn)</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="toggle-row">
+                  <span>Tự động xác định ngưỡng độ nhạy theo độ ồn phòng</span>
+                  <label class="switch"><input type="checkbox" id="set-mic-auto-sens" /><span class="slider"></span></label>
+                </div>
+                <div class="range-row" id="manual-thresh-row">
+                  <div class="range-label-line">
+                    <span>Ngưỡng bắt giọng thủ công (kéo sang trái để nhạy hơn)</span>
+                    <span class="range-val-badge" id="val-mic-thresh">42</span>
+                  </div>
+                  <input class="form-range" type="range" id="set-mic-thresh" min="15" max="350" step="5" />
+                </div>
+                <div class="toggle-row">
+                  <span>Tự động khuếch đại thông minh khi gửi nhận diện (AGC 10x)</span>
+                  <label class="switch"><input type="checkbox" id="set-mic-agc" /><span class="slider"></span></label>
+                </div>
+                <div class="form-row" style="margin-top:8px;">
+                  <label>Chế độ nhận diện giọng nói (Tiếng Việt / Tiếng Anh)</label>
+                  <select class="form-select" id="set-stt-lang">
+                    <option value="bilingual">Song ngữ thông minh (Việt + Anh, tự sửa từ khóa Anh)</option>
+                    <option value="bilingual_vi">Song ngữ (Ưu tiên Tiếng Việt + từ khóa tiếng Anh)</option>
+                    <option value="vi-VN">Chỉ Tiếng Việt (vi-VN)</option>
+                    <option value="en-US">Chỉ Tiếng Anh (en-US)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="glass-card">
+                <div class="card-title"><span class="accent">Âm báo "tít" & Giọng đọc phản hồi</span></div>
+                <div class="toggle-row">
+                  <span>Phát tiếng "tít" thông báo ngay khi bắt đầu & kết thúc nghe</span>
+                  <label class="switch"><input type="checkbox" id="set-sound-chime" /><span class="slider"></span></label>
+                </div>
+                <div class="toggle-row">
+                  <span>Đọc phản hồi bằng giọng nói</span>
+                  <label class="switch"><input type="checkbox" id="set-tts-enabled" /><span class="slider"></span></label>
+                </div>
+                <div class="toggle-row">
+                  <span>Phát xác nhận tức thì ngay khi nhận yêu cầu</span>
+                  <label class="switch"><input type="checkbox" id="set-instant-ack" /><span class="slider"></span></label>
+                </div>
+                <div class="form-row" style="margin-top:8px;">
+                  <label>Giọng đọc phản hồi</label>
+                  <select class="form-select" id="set-tts-voice"></select>
+                </div>
+                <div class="grid-2">
+                  <div class="form-row">
+                    <label>Ngôn ngữ đọc</label>
+                    <select class="form-select" id="set-tts-lang">
+                      <option value="vi-VN">Tiếng Việt (vi-VN)</option>
+                      <option value="en-US">English (en-US)</option>
+                      <option value="auto">Tự động</option>
+                    </select>
+                  </div>
+                  <div class="form-row">
+                    <label>Tốc độ đọc</label>
+                    <select class="form-select" id="set-tts-rate">
+                      <option value="+0%">Bình thường (+0%)</option>
+                      <option value="+10%">Nhanh nhẹ (+10%)</option>
+                      <option value="+15%">Nhanh khuyên dùng (+15%)</option>
+                      <option value="+25%">Rất nhanh (+25%)</option>
+                      <option value="+35%">Tối đa (+35%)</option>
+                    </select>
+                  </div>
+                </div>
+                <button class="btn" id="btn-test-voice">Nghe thử giọng đọc</button>
+              </div>
+            </div>
+
+            <!-- TAB 4: PHÍM TẮT & GỌI RẢNH TAY -->
+            <div class="settings-pane" id="settings-pane-hotkeys">
+              <div class="glass-card">
+                <div class="card-title"><span class="accent">Cơ chế gọi tên & Phím tắt toàn cục</span></div>
+                <div class="toggle-row">
+                  <span>Bật gọi rảnh tay bằng giọng nói (luôn lắng nghe tên EDDIE)</span>
+                  <label class="switch"><input type="checkbox" id="set-wake-enabled" /><span class="slider"></span></label>
+                </div>
+                <div class="form-row" style="margin-top:8px;">
+                  <label>Kiểu kích hoạt khi gọi tên</label>
+                  <select class="form-select" id="set-wake-mode">
+                    <option value="two_step">2 bước: Gọi tên EDDIE → Tiếng "tít" & Bật nghe → Nói yêu cầu (Khuyên dùng)</option>
+                    <option value="direct">Linh hoạt: Cho phép nói liền "EDDIE + yêu cầu" trong 1 hơi</option>
+                  </select>
+                </div>
+                <div class="form-row">
+                  <label>Từ khóa gọi tên (cách nhau bởi dấu phẩy)</label>
+                  <input class="form-input" id="set-wake-words" />
+                </div>
+                <div class="grid-2">
+                  <div class="form-row">
+                    <label>Phím tắt gọi giọng nói</label>
+                    <input class="form-input" id="set-voice-hk" />
+                  </div>
+                  <div class="form-row">
+                    <label>Phím tắt ẩn/hiện cửa sổ</label>
+                    <input class="form-input" id="set-toggle-hk" />
+                  </div>
+                </div>
+                <div class="form-row">
+                  <label>Thời gian im lặng tự chốt câu yêu cầu (giây)</label>
+                  <input class="form-input" id="set-pause-sec" />
+                </div>
+                <div class="toggle-row">
+                  <span>Giữ ẩn cửa sổ khi gọi ngầm ở khay hệ thống</span>
+                  <label class="switch"><input type="checkbox" id="set-silent-bg" /><span class="slider"></span></label>
+                </div>
+                <div class="toggle-row">
+                  <span>Khởi động cùng Windows (tự thu gọn khay hệ thống)</span>
+                  <label class="switch"><input type="checkbox" id="set-startup" /><span class="slider"></span></label>
+                </div>
+              </div>
+            </div>
+
+            <!-- TAB 5: PHẦN MỀM & TƯƠNG TÁC -->
+            <div class="settings-pane" id="settings-pane-apps">
+              <div class="glass-card">
+                <div class="card-title"><span class="accent">Ưu tiên phần mềm & Bảo vệ thao tác người dùng</span></div>
+                <div class="toggle-row">
+                  <span>Ưu tiên mở phần mềm / shortcut đã cài sẵn trên máy (áp dụng mọi ứng dụng)</span>
+                  <label class="switch"><input type="checkbox" id="set-prefer-installed" /><span class="slider"></span></label>
+                </div>
+                <div class="toggle-row">
+                  <span>Ưu tiên tương tác trực tiếp trên phần mềm đang mở (mọi ứng dụng)</span>
+                  <label class="switch"><input type="checkbox" id="set-reuse-open" /><span class="slider"></span></label>
+                </div>
+                <div class="toggle-row">
+                  <span>Không làm nhảy con trỏ chuột & giữ nguyên phần mềm đang làm việc khi mở YouTube/web</span>
+                  <label class="switch"><input type="checkbox" id="set-non-intrusive" /><span class="slider"></span></label>
+                </div>
+                <div class="toggle-row">
+                  <span>Quét lịch sử xem & playlist YouTube tìm video hay bật nhất</span>
+                  <label class="switch"><input type="checkbox" id="set-yt-history" /><span class="slider"></span></label>
+                </div>
+                <div class="toggle-row">
+                  <span>Dự phòng: Mở YouTube trong cửa sổ app riêng nếu chưa cài phần mềm</span>
+                  <label class="switch"><input type="checkbox" id="set-yt-app-win" /><span class="slider"></span></label>
+                </div>
+                <div class="toggle-row">
+                  <span>Cho phép nhìn màn hình khi hỏi tư vấn Game (TFT) / phần mềm</span>
+                  <label class="switch"><input type="checkbox" id="set-screen-assist" /><span class="slider"></span></label>
+                </div>
+              </div>
+            </div>
+
+            <!-- TAB 6: BỘ NÃO AI & API -->
+            <div class="settings-pane" id="settings-pane-ai">
+              <div class="glass-card">
+                <div class="card-title"><span class="accent">Bộ não AI & Tiết kiệm API</span></div>
+                <div class="form-row">
+                  <label>Chế độ bộ não</label>
+                  <select class="form-select" id="set-ai-provider">
+                    <option value="auto_smart">Tự động tiết kiệm API (Offline → Ollama → Gemini)</option>
+                    <option value="offline_only">Chỉ chạy Offline (0 API Key)</option>
+                    <option value="ollama_first">Ưu tiên Ollama cục bộ</option>
+                    <option value="gemini">Ưu tiên Gemini API</option>
+                    <option value="openai">OpenAI API</option>
+                  </select>
+                </div>
+                <div class="form-row">
+                  <label>Gemini API Key (Free tại aistudio.google.com)</label>
+                  <input class="form-input" id="set-gemini-key" type="password" />
+                </div>
+                <div class="form-row">
+                  <label>Model Gemini</label>
+                  <select class="form-select" id="set-gemini-model">
+                    <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Free Tier khuyên dùng)</option>
+                    <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
+                    <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+                    <option value="gemini-3.6-flash">gemini-3.6-flash</option>
+                  </select>
+                </div>
+                <div class="grid-2">
+                  <div class="form-row">
+                    <label>Địa chỉ Ollama</label>
+                    <input class="form-input" id="set-ollama-url" />
+                  </div>
+                  <div class="form-row">
+                    <label>Model Ollama</label>
+                    <input class="form-input" id="set-ollama-model" />
+                  </div>
+                </div>
+                <div class="grid-2">
+                  <div class="form-row">
+                    <label>OpenAI API Key</label>
+                    <input class="form-input" id="set-openai-key" type="password" />
+                  </div>
+                  <div class="form-row">
+                    <label>Model OpenAI</label>
+                    <input class="form-input" id="set-openai-model" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- TAB 7: CẬP NHẬT GITHUB -->
+            <div class="settings-pane" id="settings-pane-update">
+              <div class="glass-card">
+                <div class="card-title"><span class="accent">Cài đặt & Cập nhật trực tiếp từ GitHub Releases</span></div>
+                <div class="form-row">
+                  <label>Kho GitHub cập nhật (dạng user/repo, không kèm https://)</label>
+                  <input class="form-input" id="set-github-repo" placeholder="vd: huyha/eddie-assistant" />
+                </div>
+                <div class="toggle-row">
+                  <span>Tự kiểm tra cập nhật mới khi mở phần mềm</span>
+                  <label class="switch"><input type="checkbox" id="set-auto-update" /><span class="slider"></span></label>
+                </div>
+                <div style="margin-top:12px;">
+                  <button class="btn btn-primary" id="btn-check-update-settings">Kiểm tra & Cập nhật ngay từ GitHub</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-footer-bar">
+            <div id="settings-feedback" style="font-size:12px; color:#34d399; font-weight:600;"></div>
+            <div style="display:flex; gap:10px;">
+              <button class="btn" id="btn-cancel-settings">Đóng</button>
+              <button class="btn btn-primary" id="btn-save-settings">Lưu toàn bộ cài đặt</button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>

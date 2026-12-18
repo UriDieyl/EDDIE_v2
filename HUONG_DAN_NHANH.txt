@@ -1,12 +1,20 @@
-EDDIE v26.12.17.23.02 — GIU DUNG PHAN MEM & TAI KHOAN DA DANG NHAP KHI MO VIDEO YOUTUBE
+EDDIE v26.12.18.17.01 — VONG HOLOGRAPHIC 7 LOP SAT MAU, 60 FPS MUOT MA & TOI UU TAI NGUYEN
 ========================================================================================
 
-DIEM MOI TRONG BAN 26.12.17.23.02:
-1. Sua triet de loi mo video YouTube sang cua so phan mem khac khong dang nhap tai khoan:
-   - Tu dong nhan dien chinh xac trinh duyet (Edge, Chrome, Brave, Coc Coc...) va dung ho so
-     (--profile-directory / --user-data-dir) dang dang nhap tai khoan cua phan mem YouTube
-     dang mo hoac shortcut YouTube.lnk da cai san tren may.
-   - Khi ban noi 'mo youtube' roi noi tiep 'mo video ...', EDDIE mo video ngay tren DUNG trinh duyet
-     va DUNG tai khoan da dang nhap cua ban (khong nhay sang trinh duyet khac, khong nhay chuot).
-   - Neu phan mem YouTube tren may la ung dung doc lap khong phai trinh duyet (native app),
-     EDDIE giu nguyen cua so do va thao tac phim truc tiep ben trong.
+DIEM MOI TRONG BAN 26.12.18.17.01:
+1. Vong tron hieu ung duoi chan AI Orb thiet ke sat hinh mau:
+   - 7 vong dong tam phoi canh 3D (tu loi trang-cyan -> xanh dien -> tim neon & hong magenta ben phai).
+   - 2 diem loe sang (cyan ben trai, hong-tim ben phai), 10 nut mach phat sang tren vong ngoai,
+     tia phoi canh + 60 vach HUD, tru chieu holographic 2 ben va hat tia sang bay len.
+   - 3 cung HUD xoay nguoc chieu muot ma & vong song sonar khi EDDIE dang nghe giong noi.
+
+2. Tat ca hoat anh giu on dinh 60 FPS khi cua so dang mo hien thi:
+   - Giu dung 60 FPS (khong bi ha xuong 18 FPS luc ranh, khong bi dung khi bam sang cua so khac
+     mien la cua so EDDIE van dang mo tren man hinh).
+   - Tu dong dung han 0% GPU/CPU khi thu nho, an xuong khay he thong, mo Cai dat hoac chuyen tab.
+
+3. Tiep tuc day manh toi uu hoa dung luong & tai nguyen:
+   - Bake san toan bo lop phat sang (AI Orb + 7 vong chan) thanh sprite offscreen va cache san gradient
+     (0 lan goi shadowBlur / 0 cap phat gradient moi khung hinh o 60 FPS).
+   - Bien dich PyInstaller --optimize=2, loai bo plugin Pillow & stdlib khong dung, nen anh icon,
+     tinh chinh GC Python & thu gon Working Set RAM ca Python lan Edge WebView2.
