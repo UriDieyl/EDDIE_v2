@@ -1,6 +1,6 @@
-; Script đóng gói bộ cài đặt Windows cho EDDIE (26.12.18.17.01) — Inno Setup 6
+; Script đóng gói bộ cài đặt Windows cho EDDIE (26.12.18.18.01) — Inno Setup 6
 #ifndef AppVersion
-  #define AppVersion "26.12.18.17.01"
+  #define AppVersion "26.12.18.18.01"
 #endif
 
 [Setup]
@@ -16,7 +16,7 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=installer_out
 OutputBaseFilename=EDDIE_Setup
-Compression=lzma2/ultra64
+Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 CloseApplications=force

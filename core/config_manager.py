@@ -22,9 +22,13 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     },
     "dashboard_layout": {
         "right_column_width": 360,
+        "answer_width": 360,
         "answer_height": 235,
+        "system_width": 360,
         "system_height": 148,
+        "quick_actions_width": 360,
         "quick_actions_height": 124,
+        "recent_width": 360,
         "recent_height": 124,
     },
     "non_intrusive_background_actions": True,

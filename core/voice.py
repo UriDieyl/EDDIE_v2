@@ -20,11 +20,6 @@ from pathlib import Path
 import queue
 import re
 import struct
-import subprocess
-try:
-    import audioop
-except ImportError:
-    audioop = None
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -117,29 +112,12 @@ def _lazy_edge_tts():
         return None
 
 
-def _speak_windows_sapi_native(text: str) -> bool:
-    """Đọc giọng nói offline bằng Windows SAPI5 có sẵn (không cần cài thư viện ngoài)."""
-    if os.name != "nt" or not text.strip():
-        return False
-    safe = text.replace("'", "''")
-    ps_cmd = (
-        "Add-Type -AssemblyName System.Speech; "
-        "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-        "$s.Rate = 2; "
-        f"$s.Speak('{safe}')"
-    )
+def _lazy_pyttsx3():
     try:
-        subprocess.run(
-            ["powershell", "-NoProfile", "-Command", ps_cmd],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=18,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        return True
-    except Exception:
-        return False
+        import pyttsx3
+        return pyttsx3
+    except ImportError:
+        return None
 
 
 def _build_chime_wav_bytes(notes: List[Tuple[int, float]], sample_rate: int = 22050, volume: float = 0.58) -> bytes:
@@ -172,14 +150,8 @@ def compute_rms_16bit(pcm_bytes: bytes) -> float:
     if not pcm_bytes or len(pcm_bytes) < 2:
         return 0.0
     even_len = len(pcm_bytes) - (len(pcm_bytes) % 2)
-    chunk = pcm_bytes[:even_len]
-    if audioop is not None:
-        try:
-            return float(audioop.rms(chunk, 2))
-        except Exception:
-            pass
     samples = array.array("h")
-    samples.frombytes(chunk)
+    samples.frombytes(pcm_bytes[:even_len])
     if not samples:
         return 0.0
     total = sum(s * s for s in samples)
@@ -187,21 +159,15 @@ def compute_rms_16bit(pcm_bytes: bytes) -> float:
 
 
 def apply_gain_16bit(pcm_bytes: bytes, gain_factor: float = 1.0) -> bytes:
-    """Khuếch đại tín hiệu micro bằng C-module audioop (siêu nhanh, ~0% CPU)."""
+    """Khuếch đại tín hiệu micro theo mức Gain người dùng chọn (1.0x - 4.0x) có chống vỡ tiếng (soft clip)."""
     if not pcm_bytes or len(pcm_bytes) < 2 or abs(gain_factor - 1.0) < 0.05:
         return pcm_bytes
     even_len = len(pcm_bytes) - (len(pcm_bytes) % 2)
-    chunk = pcm_bytes[:even_len]
-    g = max(0.25, min(6.0, float(gain_factor)))
-    if audioop is not None:
-        try:
-            return audioop.mul(chunk, 2, g)
-        except Exception:
-            pass
     samples = array.array("h")
-    samples.frombytes(chunk)
+    samples.frombytes(pcm_bytes[:even_len])
     if not samples:
         return pcm_bytes
+    g = max(0.25, min(6.0, float(gain_factor)))
     boosted = array.array("h", (max(-32767, min(32767, int(s * g))) for s in samples))
     return boosted.tobytes()
 
@@ -242,32 +208,23 @@ def pad_silence_16bit(pcm_bytes: bytes, sample_rate: int = 16000, pad_sec: float
 
 
 def normalize_pcm_16bit(pcm_bytes: bytes, target_peak: int = 21000, max_gain: float = 10.0) -> bytes:
-    """AGC tăng tốc bằng audioop (tối đa 10x) giúp nghe rõ từ xa mà không tốn CPU."""
+    """AGC mạnh hơn (tối đa 10x) giúp Google STT nghe rõ ngay cả khi nói nhỏ từ xa micro."""
     if not pcm_bytes or len(pcm_bytes) < 4:
         return pcm_bytes
     even_len = len(pcm_bytes) - (len(pcm_bytes) % 2)
-    chunk = pcm_bytes[:even_len]
-    if audioop is not None:
-        try:
-            peak = int(audioop.max(chunk, 2))
-            if peak < 45 or peak >= target_peak:
-                return chunk
-            gain = min(max_gain, float(target_peak) / float(peak))
-            if gain <= 1.10:
-                return chunk
-            return audioop.mul(chunk, 2, gain)
-        except Exception:
-            pass
     samples = array.array("h")
-    samples.frombytes(chunk)
+    samples.frombytes(pcm_bytes[:even_len])
     if not samples:
-        return chunk
+        return pcm_bytes
+
     peak = max(abs(min(samples)), abs(max(samples)))
     if peak < 45 or peak >= target_peak:
-        return chunk
+        return pcm_bytes
+
     gain = min(max_gain, float(target_peak) / float(peak))
     if gain <= 1.10:
-        return chunk
+        return pcm_bytes
+
     boosted = array.array("h", (max(-32767, min(32767, int(s * gain))) for s in samples))
     return boosted.tobytes()
 
@@ -1041,9 +998,10 @@ class VoiceEngine:
                     break
 
             raw_buf = source.stream.read(source.CHUNK)
-            rms = compute_rms_16bit(raw_buf) * g
+            buf = apply_gain_16bit(raw_buf, g)
+            rms = compute_rms_16bit(buf)
 
-            if on_audio_level and (now - last_lvl_emit) >= 0.075:
+            if on_audio_level and (now - last_lvl_emit) >= 0.065:
                 last_lvl_emit = now
                 on_audio_level(min(1.0, rms / 2200.0))
 
@@ -1054,18 +1012,18 @@ class VoiceEngine:
                 if rms >= onset_thresh:
                     started = True
                     speech_start_t = now
-                    frames.extend(apply_gain_16bit(pr, g) for pr in pre_roll)
-                    frames.append(apply_gain_16bit(raw_buf, g))
+                    frames.extend(pre_roll)
+                    frames.append(buf)
                     last_voice_t = now
                 else:
                     if self.mic_auto_sensitivity:
                         self._noise_floor = self._noise_floor * 0.96 + rms * 0.04
                         self._recompute_threshold()
-                    pre_roll.append(raw_buf)
+                    pre_roll.append(buf)
                     if len(pre_roll) > pre_max:
                         pre_roll.pop(0)
             else:
-                frames.append(apply_gain_16bit(raw_buf, g))
+                frames.append(buf)
                 if rms >= sustain_thresh:
                     last_voice_t = now
 
@@ -1302,6 +1260,7 @@ class VoiceEngine:
             pass
 
     def _tts_worker(self) -> None:
+        sapi_engine = None
         tts_loop = None
 
         while True:
@@ -1338,7 +1297,20 @@ class VoiceEngine:
                         played = False
 
                 if not played and not self._tts_stop_event.is_set():
-                    _speak_windows_sapi_native(spoken)
+                    if sapi_engine is None:
+                        p_mod = _lazy_pyttsx3()
+                        if p_mod is not None:
+                            try:
+                                sapi_engine = p_mod.init()
+                                sapi_engine.setProperty("rate", 190)
+                            except Exception:
+                                sapi_engine = None
+                    if sapi_engine is not None:
+                        try:
+                            sapi_engine.say(spoken)
+                            sapi_engine.runAndWait()
+                        except Exception:
+                            pass
             finally:
                 time.sleep(0.08)
                 self._is_speaking.clear()

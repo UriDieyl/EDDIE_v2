@@ -735,8 +735,8 @@ html, body {
   justify-content: space-between;
 }
 
-/* Full-Height Horizontal Splitter Handle on Left Edge of Right Column (Resizes ALL right panels synchronously!) */
-.col-resize-handle {
+/* Full-Height Synchronized Horizontal Resizer for Entire Right Info Column */
+.right-col-resizer {
   position: relative;
   z-index: 14;
   width: 10px;
@@ -748,35 +748,35 @@ html, body {
   flex-shrink: 0;
 }
 
-.col-resize-handle::after {
+.right-col-resizer::after {
   content: "";
-  width: 3px;
-  height: 68px;
+  width: 2.5px;
+  height: 76px;
   border-radius: 99px;
   background: rgba(56, 189, 248, 0.34);
-  transition: all 0.16s ease;
+  transition: height 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
 }
 
-.col-resize-handle:hover::after,
-.col-resize-handle.dragging::after {
-  width: 3.5px;
-  height: 140px;
+.right-col-resizer:hover::after,
+.right-col-resizer.dragging::after {
+  width: 3px;
+  height: 160px;
   background: linear-gradient(180deg, #00e5ff, #3b82f6, #c084fc);
-  box-shadow: 0 0 14px rgba(0, 229, 255, 0.85);
+  box-shadow: 0 0 14px rgba(0, 229, 255, 0.9);
 }
 
-.col-resize-handle.hidden-panel {
+.right-col-resizer.hidden-panel {
   display: none !important;
 }
 
-/* Right Panels Column: ALL panels inside stay 100% synchronized in horizontal width! */
+/* Right Panels Column: Unified Width synced across ALL right panels (height stays per-panel!) */
 .dash-right-column {
   position: relative;
   z-index: 12;
   flex: 0 0 auto;
   width: 360px;
   min-width: 240px;
-  max-width: 52%;
+  max-width: 56%;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -1373,8 +1373,6 @@ html, body {
   height: 100%;
   pointer-events: none;
   z-index: 1;
-  will-change: contents;
-  transform: translateZ(0);
 }
 
 .dash-greeting {
@@ -2132,8 +2130,7 @@ html, body {
   border-radius: 99px;
   background: linear-gradient(180deg, #67e8f9 0%, #38bdf8 48%, #a855f7 100%);
   box-shadow: 0 0 8px rgba(0, 229, 255, 0.65);
-  will-change: height, transform, opacity;
-  transition: height 0.05s linear, opacity 0.10s ease;
+  transition: height 0.08s ease, opacity 0.12s ease;
 }
 
 /* ===== DISCORD-STYLE SETTINGS SUB-WINDOW MODAL ===== */
@@ -2380,4 +2377,27 @@ html, body {
   justify-content: space-between;
   font-size: 11.5px;
   color: #94a3b8;
+}
+
+
+/* ===== 60 FPS GPU-ACCELERATED ANIMATION SMOOTHING ===== */
+#orb-bg-canvas {
+  will-change: contents;
+  transform: translateZ(0);
+}
+
+.mic-orb-btn,
+.wave-bar,
+.sidebar {
+  will-change: transform, opacity;
+}
+
+/* Remove conflicting CSS keyframe jitter on wave-bar so 60 FPS rAF drives smooth transforms */
+.mic-deck.listening .wave-bar {
+  animation: none !important;
+}
+
+.wave-bar {
+  transform-origin: center center;
+  transition: none !important;
 }

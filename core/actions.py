@@ -28,7 +28,6 @@ from core.browser_profile import (
 )
 from core.config_manager import ConfigManager
 from core.context_scanner import BrowserYouTubeScanner
-from core.win32_input import mouse_click, press_hotkey
 from core.window_controller import WindowController
 
 PROTECTED_PROCESSES = {
@@ -620,29 +619,19 @@ class ActionExecutor:
             return f"Lỗi khi điều chỉnh âm lượng: {exc}"
 
     def set_brightness(self, level: int) -> str:
-        clamped = max(0, min(100, int(level)))
-        if os.name != "nt":
-            return "Chỉnh độ sáng màn hình chỉ hỗ trợ trên Windows."
         try:
-            ps_cmd = (
-                f"$m = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop; "
-                f"$m | Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{{Timeout=1; Brightness={clamped}}} | Out-Null"
-            )
-            proc = subprocess.run(
-                ["powershell", "-NoProfile", "-Command", ps_cmd],
-                capture_output=True,
-                text=True,
-                timeout=6,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-            if proc.returncode == 0:
-                return f"Đã đặt độ sáng màn hình ở mức {clamped}%."
-            return (
-                "Không thể chỉnh độ sáng qua WMI (màn hình rời để bàn không hỗ trợ WMI Brightness; "
-                "tính năng này hỗ trợ tốt nhất trên laptop Windows)."
-            )
+            import screen_brightness_control as sbc
+        except ImportError:
+            return "Lỗi: Chưa cài thư viện 'screen-brightness-control'."
+        try:
+            clamped = max(0, min(100, int(level)))
+            sbc.set_brightness(clamped)
+            return f"Đã đặt độ sáng màn hình ở mức {clamped}%."
         except Exception as exc:
-            return f"Không thể chỉnh độ sáng màn hình ({exc})."
+            return (
+                f"Không thể chỉnh độ sáng màn hình ({exc}). "
+                "Lưu ý: Một số màn hình rời không bật DDC/CI có thể không hỗ trợ chỉnh bằng phần mềm."
+            )
 
     def toggle_wifi(self, enable: bool, interface_name: str = "Wi-Fi", dry_run: bool = False) -> str:
         state = "enabled" if enable else "disabled"
@@ -766,15 +755,17 @@ class ActionExecutor:
         if not cleaned:
             return "Lỗi: Chưa chỉ định tổ hợp phím."
         try:
+            import pyautogui
             time.sleep(delay_sec)
-            press_hotkey(cleaned)
+            pyautogui.hotkey(*cleaned)
             return f"Đã bấm tổ hợp phím: {' + '.join(cleaned)}"
         except Exception as exc:
             return f"Lỗi khi bấm phím tắt ({cleaned}): {exc}"
 
     def ui_click(self, x: int, y: int, clicks: int = 1) -> str:
         try:
-            mouse_click(int(x), int(y), clicks=int(clicks))
+            import pyautogui
+            pyautogui.click(x=int(x), y=int(y), clicks=int(clicks))
             return f"Đã click ({clicks} lần) tại tọa độ ({x}, {y})."
         except Exception as exc:
             return f"Lỗi khi click chuột tại ({x}, {y}): {exc}"

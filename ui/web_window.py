@@ -38,7 +38,7 @@ from core.brain import AssistantBrain
 from core.config_manager import ConfigManager, get_resource_path
 from core.history_manager import HistoryManager
 from core.startup_manager import is_startup_enabled, set_startup_enabled
-from core.memory_optimizer import apply_webview2_memory_flags, set_efficiency_mode, trim_process_memory
+from core.memory_optimizer import apply_webview2_memory_flags, trim_process_memory
 from core.system_monitor import SystemHardwareMonitor
 from core.updater import GitHubUpdater
 from core.version import APP_VERSION
@@ -333,26 +333,22 @@ class EddieWebBridge:
 
     def _metrics_loop(self) -> None:
         tick = 0
-        self._stop_metrics.wait(3.0)
-        trim_process_memory(include_gc=True, include_children=True)
         while not self._stop_metrics.is_set():
             if self._is_hidden:
-                if tick % 8 == 0:
-                    trim_process_memory(include_gc=True, include_children=True)
+                if tick % 12 == 0:
+                    trim_process_memory(include_gc=True)
                 tick += 1
-                self._stop_metrics.wait(6.0)
+                self._stop_metrics.wait(5.0)
                 continue
             try:
-                panels = self._config.get("dashboard_panels") or {}
-                show_sys = bool(panels.get("system", True))
-                snap = self._hw_monitor.get_snapshot(quick=False, include_gpu_temp=show_sys)
+                snap = self._hw_monitor.get_snapshot(quick=False)
                 self._push_metrics(snap)
             except Exception:
                 pass
             tick += 1
-            if tick % 12 == 0:
-                trim_process_memory(include_gc=False, include_children=True)
-            self._stop_metrics.wait(3.5)
+            if tick % 20 == 0:
+                trim_process_memory(include_gc=False)
+            self._stop_metrics.wait(3.0)
 
     def _start_wake_word(self) -> None:
         two_step = str(self._config.get("wake_activation_mode", "two_step")) != "direct"
@@ -433,7 +429,6 @@ class EddieWebBridge:
             self._window.show()
             self._window.restore()
             self._is_hidden = False
-            set_efficiency_mode(False)
             self._eval_js("window.eddieOnVisibility && window.eddieOnVisibility(true)")
         except Exception:
             pass
@@ -601,10 +596,14 @@ class EddieWebBridge:
             return dict(self._config.get("dashboard_layout", {}))
         cur = dict(self._config.get("dashboard_layout", {}))
         bounds = {
-            "right_column_width": (240, 660),
+            "right_column_width": (240, 680),
+            "answer_width": (240, 680),
             "answer_height": (130, 560),
+            "system_width": (240, 680),
             "system_height": (115, 340),
+            "quick_actions_width": (220, 680),
             "quick_actions_height": (90, 280),
+            "recent_width": (220, 680),
             "recent_height": (90, 280),
         }
         for key, (lo, hi) in bounds.items():
@@ -613,14 +612,17 @@ class EddieWebBridge:
                     cur[key] = max(lo, min(hi, int(round(float(layout_payload[key])))))
                 except (TypeError, ValueError):
                     pass
+        # Đồng bộ chiều ngang chung cho toàn bộ bảng thông tin bên phải
+        if "right_column_width" in layout_payload:
+            sync_w = cur["right_column_width"]
+            for wk in ("answer_width", "system_width", "quick_actions_width", "recent_width"):
+                cur[wk] = sync_w
         self._config.set("dashboard_layout", cur, auto_save=True)
         return cur
 
     def window_minimize(self) -> None:
         if self._window is not None:
-            self._eval_js("window.eddieOnVisibility && window.eddieOnVisibility(false)")
             self._window.minimize()
-            threading.Timer(0.35, lambda: trim_process_memory(include_gc=True, include_children=True)).start()
 
     def window_toggle_maximize(self) -> None:
         """Phóng to vừa khít vùng làm việc (rcWork) — KHÔNG BAO GIỜ che mất thanh Windows Taskbar."""
@@ -667,8 +669,7 @@ class EddieWebBridge:
                 self._eval_js("window.eddieOnVisibility && window.eddieOnVisibility(false)")
                 self._window.hide()
                 self._is_hidden = True
-                set_efficiency_mode(True)
-                threading.Timer(0.35, lambda: trim_process_memory(include_gc=True, include_children=True)).start()
+                threading.Timer(0.4, trim_process_memory).start()
                 hk = self._config.get("voice_hotkey", "ctrl+alt+space")
                 self._notify_tray("EDDIE", f"Đang chạy ngầm. Nói 'EDDIE, <lệnh>' hoặc bấm {hk}.")
                 return

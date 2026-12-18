@@ -1,8 +1,9 @@
-"""Điểm khởi chạy chính cho EDDIE Assistant (gọn nhẹ, tối ưu RAM & dung lượng)."""
+"""Điểm khởi chạy chính cho EDDIE AI Assistant v7.0.0.
+Ưu tiên khởi chạy giao diện Futuristic Dashboard (PyWebView / Edge WebView2),
+tự động dự phòng sang giao diện CustomTkinter nếu máy chưa cài pywebview.
+"""
 
 import argparse
-import ctypes
-import os
 import sys
 
 from core.actions import ActionExecutor
@@ -15,9 +16,10 @@ from core.voice import VoiceEngine
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="EDDIE Assistant - Trợ lý ảo cá nhân trên Windows")
+    parser = argparse.ArgumentParser(description="EDDIE AI Assistant v7 - Trợ lý ảo cá nhân trên Windows")
     parser.add_argument("--cmd", type=str, help="Chạy nhanh một câu lệnh từ dòng lệnh rồi thoát")
     parser.add_argument("--cli", action="store_true", help="Mở chế độ tương tác dòng lệnh (CLI)")
+    parser.add_argument("--legacy-ui", action="store_true", help="Dùng giao diện CustomTkinter cổ điển")
     parser.add_argument("--minimized", action="store_true", help="Khởi động ẩn xuống khay hệ thống")
     parser.add_argument("--dry-run", action="store_true", help="Chế độ chạy thử không ghi đè file/hệ thống")
     parser.add_argument("--lang", choices=["vi", "en"], help="Ghi đè ngôn ngữ khi khởi chạy")
@@ -40,16 +42,6 @@ def run_cli_loop(brain: AssistantBrain, dry_run: bool) -> None:
         if not user_input:
             continue
         print(f"EDDIE > {brain.process(user_input, dry_run=dry_run)}")
-
-
-def _show_native_error(title: str, message: str) -> None:
-    if os.name == "nt":
-        try:
-            ctypes.windll.user32.MessageBoxW(0, message, title, 0x10)
-            return
-        except Exception:
-            pass
-    print(f"[{title}] {message}")
 
 
 def main() -> None:
@@ -76,30 +68,26 @@ def main() -> None:
 
     voice = VoiceEngine(app_index=app_index)
 
-    try:
-        from ui.web_window import run_web_app
+    if not args.legacy_ui:
+        try:
+            from ui.web_window import run_web_app
 
-        launched = run_web_app(
-            config=config,
-            brain=brain,
-            voice=voice,
-            history=history,
-            start_minimized=args.minimized,
-        )
-        if launched:
-            return
-    except Exception as exc:
-        _show_native_error(
-            "EDDIE — Lỗi khởi chạy giao diện",
-            f"Không thể khởi chạy cửa sổ Edge WebView2 ({exc}).\n"
-            "Hãy đảm bảo máy tính đã cài Microsoft Edge WebView2 Runtime hoặc chạy lại bộ cài đặt EDDIE_Setup.exe.",
-        )
-        sys.exit(1)
+            launched = run_web_app(
+                config=config,
+                brain=brain,
+                voice=voice,
+                history=history,
+                start_minimized=args.minimized,
+            )
+            if launched:
+                return
+        except Exception as exc:
+            print(f"[Thông báo] Chuyển sang giao diện dự phòng CustomTkinter ({exc}).")
 
-    _show_native_error(
-        "EDDIE — Thiếu thành phần giao diện",
-        "Chưa cài thư viện pywebview. Hãy chạy 'pip install -r requirements.txt' hoặc cài đặt qua EDDIE_Setup.exe.",
-    )
+    from ui.app_window import AssistantApp
+
+    app = AssistantApp(config=config, brain=brain, voice=voice, start_minimized=args.minimized)
+    app.mainloop()
 
 
 if __name__ == "__main__":

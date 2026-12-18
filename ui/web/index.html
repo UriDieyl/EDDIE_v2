@@ -26,7 +26,7 @@
             <polygon points="18,32.5 47,22 54,27.5 25,38" fill="#cffafe"/>
           </svg>
         </div>
-        <span id="titlebar-text">EDDIE AI — Desktop Dashboard v26.12.18.17.01</span>
+        <span id="titlebar-text">EDDIE AI — Desktop Dashboard v26.12.18.18.01</span>
       </div>
       <div class="window-controls">
         <button class="win-btn" id="btn-win-min" title="Thu nhỏ">&#8211;</button>
@@ -288,7 +288,9 @@
             </div>
 
             <!-- Right Column: 4 Toggleable & Individually Resizable Dashboard Panels -->
-            <div class="col-resize-handle" id="col-resize-handle" title="Kéo trái / phải để chỉnh chiều ngang đồng bộ tất cả bảng bên phải"></div>
+            <!-- Unified Horizontal Column Resizer (syncs all right panels together) -->
+            <div class="right-col-resizer" id="right-col-resizer" title="Kéo trái / phải để chỉnh chiều ngang đồng bộ tất cả bảng bên phải"></div>
+
             <aside class="dash-right-column" id="dash-right-column">
               <!-- PANEL 1: AI Answer Panel -->
               <div class="dash-panel answer-panel-card" id="answer-panel-card" data-panel-key="answer">
@@ -572,7 +574,7 @@
 
           <div class="settings-cat-version">
             <div><strong style="color:#67e8f9;">EDDIE Assistant</strong></div>
-            <div id="settings-version-label">Phiên bản v26.12.18.17.01</div>
+            <div id="settings-version-label">Phiên bản v26.12.18.18.01</div>
           </div>
         </aside>
 
@@ -643,28 +645,29 @@
 
               <div class="glass-card">
                 <div class="card-title"><span class="accent">Chiều ngang đồng bộ & Chiều cao từng bảng</span></div>
-                <div class="range-row" style="margin-bottom:14px;">
+                <div class="range-row" style="margin-bottom:14px; padding-bottom:12px; border-bottom:1px solid rgba(56,189,248,0.18);">
                   <div class="range-label-line">
-                    <span>Chiều ngang đồng bộ tất cả bảng bên phải (hoặc kéo trực tiếp mép trái cột bảng)</span>
+                    <span style="color:#e2e8f0;">Chiều ngang đồng bộ toàn bộ bảng bên phải (hoặc kéo mép trái cột bảng)</span>
                     <span class="range-val-badge" id="val-col-width">360 px</span>
                   </div>
                   <input class="form-range" type="range" id="set-col-width" min="240" max="660" step="4" />
                 </div>
+                <div style="font-size:11.5px; font-weight:700; color:#c084fc; margin-bottom:8px;">Chiều cao riêng của từng bảng (hoặc kéo mép đáy từng bảng):</div>
                 <div class="grid-2">
                   <div class="range-row">
-                    <div class="range-label-line"><span>Chiều cao: Câu trả lời AI</span><span class="range-val-badge" id="val-h-answer">235 px</span></div>
+                    <div class="range-label-line"><span>Cao: Câu trả lời AI</span><span class="range-val-badge" id="val-h-answer">235 px</span></div>
                     <input class="form-range" type="range" id="set-h-answer" min="130" max="540" step="5" />
                   </div>
                   <div class="range-row">
-                    <div class="range-label-line"><span>Chiều cao: Tổng quan hệ thống</span><span class="range-val-badge" id="val-h-system">148 px</span></div>
+                    <div class="range-label-line"><span>Cao: Tổng quan hệ thống</span><span class="range-val-badge" id="val-h-system">148 px</span></div>
                     <input class="form-range" type="range" id="set-h-system" min="115" max="320" step="5" />
                   </div>
                   <div class="range-row">
-                    <div class="range-label-line"><span>Chiều cao: Gợi ý mở nhanh</span><span class="range-val-badge" id="val-h-quick">124 px</span></div>
+                    <div class="range-label-line"><span>Cao: Gợi ý mở nhanh</span><span class="range-val-badge" id="val-h-quick">124 px</span></div>
                     <input class="form-range" type="range" id="set-h-quick" min="90" max="260" step="5" />
                   </div>
                   <div class="range-row">
-                    <div class="range-label-line"><span>Chiều cao: Lịch sử hoạt động</span><span class="range-val-badge" id="val-h-recent">124 px</span></div>
+                    <div class="range-label-line"><span>Cao: Lịch sử hoạt động</span><span class="range-val-badge" id="val-h-recent">124 px</span></div>
                     <input class="form-range" type="range" id="set-h-recent" min="90" max="260" step="5" />
                   </div>
                 </div>

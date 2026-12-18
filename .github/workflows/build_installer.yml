@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Version tag (e.g. v26.12.18.17.01) - leave empty for build only'
+        description: 'Version tag (e.g. v26.12.18.18.01) - leave empty for build only'
         required: false
         default: ''
 
@@ -27,7 +27,7 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Download Montserrat Font & Install Lean Dependencies
+      - name: Download Montserrat Font & Install Dependencies
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
@@ -35,39 +35,17 @@ jobs:
           New-Item -ItemType Directory -Force -Path assets/fonts
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/google/fonts/main/ofl/montserrat/Montserrat%5Bwght%5D.ttf" -OutFile "assets/fonts/Montserrat-Regular.ttf"
 
-      - name: Build Lean EDDIE App (onedir, stripped unused modules)
+      - name: Build EDDIE Standalone App (onedir)
         run: |
-          pyinstaller --noconfirm --clean --optimize=2 --onedir --windowed --name "EDDIEAssistant" --icon "assets/icons/eddie.ico" --collect-data webview --collect-submodules webview.platforms --hidden-import=webview.platforms.winforms --hidden-import=webview.platforms.edgechromium --hidden-import=clr --hidden-import=pystray --hidden-import=edge_tts --add-data "ui/web;ui/web" --add-data "assets;assets" --exclude-module tkinter --exclude-module _tkinter --exclude-module customtkinter --exclude-module unittest --exclude-module pydoc --exclude-module doctest --exclude-module test --exclude-module lib2to3 --exclude-module distutils --exclude-module setuptools --exclude-module pip --exclude-module wheel --exclude-module numpy --exclude-module scipy --exclude-module matplotlib --exclude-module pandas --exclude-module PyQt5 --exclude-module PyQt6 --exclude-module PySide2 --exclude-module PySide6 --exclude-module wx --exclude-module gi --exclude-module objc --exclude-module cv2 --exclude-module xmlrpc --exclude-module idlelib --exclude-module turtle --exclude-module turtledemo --exclude-module venv --exclude-module ensurepip --exclude-module pyautogui --exclude-module pyperclip --exclude-module pyttsx3 --exclude-module comtypes --exclude-module win32com --exclude-module pydoc_data --exclude-module ftplib --exclude-module imaplib --exclude-module poplib --exclude-module smtplib --exclude-module telnetlib --exclude-module nntplib --exclude-module curses --exclude-module PIL.ImageQt --exclude-module PIL.ImageTk --exclude-module PIL.FpxImagePlugin --exclude-module PIL.MicImagePlugin --exclude-module PIL.MpegImagePlugin --exclude-module PIL.PalmImagePlugin --exclude-module PIL.PdfImagePlugin --exclude-module PIL.PsdImagePlugin --exclude-module PIL.SgiImagePlugin --exclude-module PIL.TgaImagePlugin --exclude-module PIL.WmfImagePlugin --exclude-module PIL.XbmImagePlugin --exclude-module PIL.XpmImagePlugin main.py
+          pyinstaller --noconfirm --clean --onedir --windowed --name "EDDIEAssistant" --icon "assets/icons/eddie.ico" --collect-all webview --collect-all edge_tts --add-data "ui/web;ui/web" --add-data "assets;assets" --hidden-import=webview.platforms.winforms --hidden-import=clr --hidden-import=pystray --hidden-import=PIL._tkinter_finder --hidden-import=pyttsx3.drivers --hidden-import=pyttsx3.drivers.sapi5 main.py
 
-      - name: Prune Non-Windows & Non-x64 Binaries (Reduce Disk Footprint)
-        shell: pwsh
-        run: |
-          $root = "dist/EDDIEAssistant/_internal"
-          Get-ChildItem -Path $root -Recurse -Include "flac-linux*","flac-mac*" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
-          foreach ($sub in @(
-            "webview/lib/arm64",
-            "webview/lib/x86",
-            "webview/lib/runtimes/win-x86",
-            "webview/lib/runtimes/win-arm64",
-            "tcl",
-            "tk",
-            "tcl8"
-          )) {
-            $p = Join-Path $root $sub
-            if (Test-Path $p) { Remove-Item -Recurse -Force $p -ErrorAction SilentlyContinue }
-          }
-          Get-ChildItem -Path (Join-Path $root "webview/platforms") -Include "cocoa*","gtk*","qt*","android*","mshtml*" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-          Get-ChildItem -Path $root -Recurse -Include "*.pdb","*.lib","*.a" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
-          $sizeMB = [math]::Round(((Get-ChildItem -Path "dist/EDDIEAssistant" -Recurse | Measure-Object -Property Length -Sum).Sum / 1MB), 1)
-          Write-Host "Optimized dist/EDDIEAssistant size: $sizeMB MB"
-
-      - name: Build Windows Installer (EDDIE_Setup.exe, LZMA2 Ultra)
+      - name: Build Windows Installer (EDDIE_Setup.exe)
         shell: pwsh
         env:
           INPUT_TAG: ${{ github.event.inputs.release_tag }}
           REF_NAME: ${{ github.ref_name }}
         run: |
-          $ver = "26.12.18.17.01"
+          $ver = "26.12.18.18.01"
           if ($env:INPUT_TAG) {
             $ver = $env:INPUT_TAG.TrimStart('v')
           } elseif ($env:REF_NAME -match '^v?\d+\.\d+') {
@@ -78,7 +56,7 @@ jobs:
       - name: Upload Installer Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: EDDIE-26.12.18.17.01-Installer
+          name: EDDIE-26.12.18.18.01-Installer
           path: installer_out/EDDIE_Setup.exe
 
       - name: Publish GitHub Release

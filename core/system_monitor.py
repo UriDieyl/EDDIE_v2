@@ -112,8 +112,6 @@ class SystemHardwareMonitor:
         self._lhm_available: Optional[bool] = None  # None = chưa dò, False = không cài
         self._acpi_available: Optional[bool] = None
         self._last_wmi_poll: float = 0.0
-        self._last_gpu_poll: float = 0.0
-        self._cached_nv: Optional[Dict[str, Any]] = None
         self._cached_wmi: Dict[str, Optional[int]] = {
             "cpu_temp": None,
             "ram_temp": None,
@@ -185,7 +183,7 @@ class SystemHardwareMonitor:
     def _poll_windows_wmi_sensors(self) -> Dict[str, Optional[int]]:
         """Thăm dò nhiệt độ qua LibreHardwareMonitor / OpenHardwareMonitor hoặc ACPI ThermalZone (cập nhật mỗi 6 giây)."""
         now = time.time()
-        if now - self._last_wmi_poll < 18.0:
+        if now - self._last_wmi_poll < 6.0:
             return self._cached_wmi
         self._last_wmi_poll = now
 
@@ -253,9 +251,9 @@ class SystemHardwareMonitor:
 
         return self._cached_wmi
 
-    def get_snapshot(self, quick: bool = False, include_gpu_temp: bool = True) -> Dict[str, Any]:
-        """Lấy ảnh chụp thông số CPU, RAM, GPU không chặn luồng và tối ưu tần suất gọi cảm biến."""
-        cpu_pct = int(round(psutil.cpu_percent(interval=None)))
+    def get_snapshot(self, quick: bool = False) -> Dict[str, Any]:
+        """Lấy ảnh chụp toàn bộ thông số CPU, RAM, GPU (mức sử dụng & nhiệt độ)."""
+        cpu_pct = int(round(psutil.cpu_percent(interval=None if quick else 0.4)))
         vm = psutil.virtual_memory()
         ram_pct = int(round(vm.percent))
         ram_used_gb = round(getattr(vm, "used", 0) / (1024 ** 3), 1) if hasattr(vm, "used") else 0.0
@@ -268,12 +266,8 @@ class SystemHardwareMonitor:
         vram_used_gb: Optional[float] = None
         vram_total_gb: Optional[float] = None
 
-        if not quick and include_gpu_temp:
-            now = time.time()
-            if now - self._last_gpu_poll >= 6.0:
-                self._last_gpu_poll = now
-                self._cached_nv = self._query_nvidia_smi()
-            nv = self._cached_nv
+        if not quick:
+            nv = self._query_nvidia_smi()
             if nv:
                 gpu_name = nv.get("name") or gpu_name
                 gpu_pct = nv.get("usage")

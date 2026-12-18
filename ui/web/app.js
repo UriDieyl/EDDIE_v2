@@ -4,7 +4,7 @@
  */
 
 const state = {
-  version: "26.12.18.17.01",
+  version: "26.12.18.18.01",
   lang: "vi",
   activePage: "dashboard",
   sidebarCollapsed: false,
@@ -54,50 +54,45 @@ function api() {
 class HolographicOrbRenderer {
   constructor(canvas) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext("2d", { alpha: true, desynchronized: true });
+    this.ctx = canvas.getContext("2d");
     this.t = 0;
     this.isVisible = true;
     this._lastFrameTs = 0;
     this._rafId = null;
-
-    // Pre-allocated geometry pools (0 per-frame allocations)
     this.particles = [];
     this.globeDots = [];
     this.trailSparks = [];
     this.pedestalSparks = [];
-
-    // Offscreen pre-baked sprites (all heavy glow/shadowBlur baked ONCE on resize -> silky 60 FPS at tiny GPU cost!)
-    this._cachedR = 0;
-    this._cachedW = 0;
-    this._spriteHexE = null;
-    this._spriteOrbHalo = null;
-    this._spriteOrbShell = null;
-    this._spritePedestalBase = null;
-    this._ribbonGrads = null;
-    this._pedAnimGradCyanViolet = null;
-    this._pedAnimGradIceMagenta = null;
-
+    this._smoothAudioLevel = 0;
+    this._waveBars = [];
     this._initGeometry();
     this.resize();
     window.addEventListener("resize", () => this.resize());
-
     const stageEl = document.getElementById("dash-main-stage");
     if (stageEl && typeof ResizeObserver !== "undefined") {
       this._ro = new ResizeObserver(() => this.resize());
       this._ro.observe(stageEl);
     }
     document.addEventListener("visibilitychange", () => this.setVisible(!document.hidden));
-    this._ensureLoop();
+    this._rafId = requestAnimationFrame((ts) => this._loop(ts));
   }
 
   static _isLandPoint(latDeg, lonDeg) {
+    // Simplified world continent blobs (lat -90..90, lon -180..180) so the holographic globe displays recognizable continents!
     const blobs = [
+      // North America
       [48, -105, 24, 30], [34, -95, 16, 20], [62, -135, 12, 22], [22, -100, 9, 10],
+      // South America
       [-10, -58, 22, 16], [-34, -64, 18, 9],
+      // Europe
       [51, 15, 13, 22], [62, 20, 9, 15],
+      // Africa
       [12, 16, 20, 22], [-14, 24, 18, 13],
+      // Asia & SE Asia
       [56, 86, 18, 46], [35, 98, 18, 32], [22, 78, 12, 13], [16, 105, 10, 12], [38, 138, 8, 8],
+      // Australia
       [-25, 134, 12, 18],
+      // Greenland
       [73, -42, 8, 16],
     ];
     for (const [clat, clon, rlat, rlon] of blobs) {
@@ -109,7 +104,8 @@ class HolographicOrbRenderer {
   }
 
   _initGeometry() {
-    const N = 460;
+    // 520 fine micro-dots distributed over a Fibonacci sphere, highlighting real continent shapes
+    const N = 520;
     const phi = Math.PI * (3 - Math.sqrt(5));
     for (let i = 0; i < N; i++) {
       const y = 1 - (i / (N - 1)) * 2;
@@ -120,444 +116,316 @@ class HolographicOrbRenderer {
       const latDeg = Math.asin(y) * (180 / Math.PI);
       const lonDeg = ((Math.atan2(z, x) * (180 / Math.PI) + 540) % 360) - 180;
       const isLand = HolographicOrbRenderer._isLandPoint(latDeg, lonDeg);
-      if (!isLand && i % 4 !== 0) continue;
+      if (!isLand && i % 3 !== 0) continue; // Keep ocean sparse, continents crisp & bright!
       this.globeDots.push({
         x,
-        y: -y,
+        y: -y, // North pole at top
         z,
         land: isLand,
         hue: isLand ? (i % 5 === 0 ? "#ffffff" : "#a5f3fc") : (i % 2 === 0 ? "#38bdf8" : "#c084fc"),
       });
     }
 
-    for (let i = 0; i < 38; i++) {
+    // Floating background neon stardust particles
+    for (let i = 0; i < 56; i++) {
       this.particles.push({
         x: Math.random(),
         y: Math.random(),
-        size: 1.0 + Math.random() * 1.8,
-        speed: 0.00018 + Math.random() * 0.00035,
+        size: 0.9 + Math.random() * 2.1,
+        speed: 0.00022 + Math.random() * 0.00048,
         phase: Math.random() * Math.PI * 2,
         color: i % 3 === 0 ? "#e879f9" : i % 2 === 0 ? "#67e8f9" : "#60a5fa",
       });
     }
 
-    for (let i = 0; i < 16; i++) {
+    // Glowing micro-sparks traveling along the energy silk ribbons (speed per second for 60 FPS dt)
+    for (let i = 0; i < 24; i++) {
       this.trailSparks.push({
         u: Math.random(),
-        speed: 0.0014 + Math.random() * 0.0016,
+        speed: 0.065 + Math.random() * 0.085,
         ribbonIdx: i % 4,
-        size: 1.6 + Math.random() * 1.7,
+        size: 1.4 + Math.random() * 1.9,
       });
     }
 
-    // Floating holographic dust specks hovering above the pedestal rings (matching reference image)
-    for (let i = 0; i < 18; i++) {
-      const ang = (Math.PI * 2 * i) / 18 + Math.random() * 0.35;
-      const dist = 0.85 + Math.random() * 1.35;
+    // Fine luminous floor sparks & satellite dots orbiting the pedestal rings (matching reference image)
+    for (let i = 0; i < 28; i++) {
       this.pedestalSparks.push({
-        ang,
-        dist,
-        lift: Math.random(),
-        speed: 0.16 + Math.random() * 0.22,
-        size: 1.1 + Math.random() * 1.6,
-        rightSide: Math.cos(ang) > 0.15,
+        angle: (Math.PI * 2 * i) / 28 + Math.random() * 0.25,
+        ringMul: 0.88 + (i % 5) * 0.34,
+        speed: (i % 2 === 0 ? 1 : -1) * (0.14 + Math.random() * 0.22),
+        size: 1.1 + (i % 3) * 0.75,
+        phase: Math.random() * Math.PI * 2,
       });
-    }
-  }
-
-  _shouldAnimate() {
-    // Luôn chạy mượt 60 FPS khi cửa sổ hiển thị ở Trang chủ; dừng hẳn 0% GPU khi ẩn khay / thu nhỏ / mở Cài đặt / tab khác
-    if (!this.isVisible || document.hidden) return false;
-    if (state.activePage !== "dashboard" || state.settingsOpen) return false;
-    return true;
-  }
-
-  _stopLoop() {
-    if (this._rafId) {
-      cancelAnimationFrame(this._rafId);
-      this._rafId = null;
-    }
-  }
-
-  _ensureLoop() {
-    if (this._shouldAnimate()) {
-      if (!this._rafId) {
-        this._lastFrameTs = 0;
-        this._rafId = requestAnimationFrame((ts) => this._loop(ts));
-      }
-    } else {
-      this._stopLoop();
-    }
-  }
-
-  setVisible(visible) {
-    this.isVisible = Boolean(visible);
-    if (this.isVisible) {
-      this._renderSingleFrame();
-      this._ensureLoop();
-    } else {
-      this._stopLoop();
     }
   }
 
   resize() {
     const parent = this.canvas.parentElement;
     if (!parent) return;
+    const dpr = 1;
     this.w = Math.max(320, parent.clientWidth);
     this.h = Math.max(320, parent.clientHeight);
-    this.canvas.width = Math.floor(this.w);
-    this.canvas.height = Math.floor(this.h);
-    this._cachedW = 0; // Force ribbon gradient refresh for new width
-    this._renderSingleFrame();
+    this.canvas.width = Math.floor(this.w * dpr);
+    this.canvas.height = Math.floor(this.h * dpr);
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  _rebuildCachedGradients(cx, cy, orbR) {
-    if (this._cachedW === this.w && this._ribbonGrads && this._pedAnimGradCyanViolet) return;
-    this._cachedW = this.w;
-    const ctx = this.ctx;
-    const w = this.w;
+  setVisible(visible) {
+    this.isVisible = Boolean(visible);
+    if (this.isVisible && !this._rafId) {
+      this._lastFrameTs = 0;
+      this._rafId = requestAnimationFrame((ts) => this._loop(ts));
+    } else if (!this.isVisible && this._rafId) {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
+  }
 
-    const specs = [
-      ["rgba(34,211,238,0.12)", "rgba(56,189,248,0.32)", "rgba(168,85,247,0.36)"],
-      ["rgba(0,229,255,0.48)", "rgba(224,242,254,0.92)", "rgba(192,132,252,0.88)"],
-      ["rgba(56,189,248,0.22)", "rgba(37,99,235,0.46)", "rgba(217,70,239,0.50)"],
-      ["rgba(103,232,249,0.42)", "rgba(147,197,253,0.78)", "rgba(232,121,249,0.72)"],
-      ["rgba(139,92,246,0.20)", "rgba(56,189,248,0.38)", "rgba(232,121,249,0.44)"],
-      ["rgba(34,211,238,0.28)", "rgba(165,243,252,0.64)", "rgba(168,85,247,0.60)"],
+  _ribbonY(nx, cy, t, amp, yOff, phase) {
+    const slope = (0.48 - nx) * 195;
+    return cy + yOff + slope + Math.sin(nx * 4.8 + t * 0.72 + phase) * amp;
+  }
+
+  _drawEnergyRibbons(ctx, cx, cy, w, h, t, dt) {
+    // Multi-strand silk fiber-optic waves sweeping lower-left -> behind orb -> upper-right (matching image_dd9e45.jpg)
+    const strands = [
+      { c1: "rgba(34,211,238,0.18)", c2: "rgba(56,189,248,0.68)", c3: "rgba(168,85,247,0.78)", width: 4.5, amp: 44, yOff: 44, phase: 0.0, blur: 18 },
+      { c1: "rgba(0,229,255,0.45)", c2: "rgba(224,242,254,0.88)", c3: "rgba(192,132,252,0.85)", width: 1.5, amp: 44, yOff: 42, phase: 0.04, blur: 12 },
+      { c1: "rgba(56,189,248,0.35)", c2: "rgba(37,99,235,0.65)", c3: "rgba(217,70,239,0.72)", width: 2.4, amp: 54, yOff: 30, phase: 0.55, blur: 16 },
+      { c1: "rgba(103,232,249,0.32)", c2: "rgba(96,165,250,0.62)", c3: "rgba(168,85,247,0.62)", width: 1.2, amp: 60, yOff: 20, phase: 1.05, blur: 10 },
+      { c1: "rgba(139,92,246,0.28)", c2: "rgba(56,189,248,0.48)", c3: "rgba(232,121,249,0.58)", width: 1.8, amp: 38, yOff: 58, phase: 1.75, blur: 14 },
+      { c1: "rgba(34,211,238,0.20)", c2: "rgba(165,243,252,0.55)", c3: "rgba(124,58,237,0.52)", width: 1.0, amp: 49, yOff: 50, phase: 2.25, blur: 8 },
     ];
-    this._ribbonGrads = specs.map(([c1, c2, c3]) => {
-      const g = ctx.createLinearGradient(0, cy + 80, w, cy - 120);
-      g.addColorStop(0, c1);
-      g.addColorStop(0.45, c2);
-      g.addColorStop(1, c3);
-      return g;
-    });
-
-    const span = orbR * 2.15;
-    const g1 = ctx.createLinearGradient(cx - span, 0, cx + span, 0);
-    g1.addColorStop(0, "#67e8f9");
-    g1.addColorStop(0.28, "#00e5ff");
-    g1.addColorStop(0.55, "#3b82f6");
-    g1.addColorStop(0.82, "#a855f7");
-    g1.addColorStop(1, "#f0abfc");
-    this._pedAnimGradCyanViolet = g1;
-
-    const g2 = ctx.createLinearGradient(cx - span, 0, cx + span, 0);
-    g2.addColorStop(0, "#e0f2fe");
-    g2.addColorStop(0.35, "#38bdf8");
-    g2.addColorStop(0.72, "#c084fc");
-    g2.addColorStop(1, "#f5d0fe");
-    this._pedAnimGradIceMagenta = g2;
-  }
-
-  _rebuildSprites(orbR) {
-    const qR = Math.max(48, Math.round(orbR));
-    if (Math.abs(qR - this._cachedR) < 3 && this._spriteHexE && this._spritePedestalBase) return;
-    this._cachedR = qR;
-    this._cachedW = 0; // Refresh gradients matching new orbR
-
-    // 1. Pre-render 3D Crystalline Hexagonal 'E' sprite ONCE
-    const ePad = Math.ceil(qR * 0.95);
-    const eSize = ePad * 2;
-    const cE = document.createElement("canvas");
-    cE.width = eSize;
-    cE.height = eSize;
-    this._paintCrystallineHexEToCtx(cE.getContext("2d"), ePad, ePad, qR * 0.50);
-    this._spriteHexE = cE;
-
-    // 2. Pre-render Orb Outer Halo + Glass Body sprite ONCE
-    const hPad = Math.ceil(qR * 2.05);
-    const hSize = hPad * 2;
-    const cHalo = document.createElement("canvas");
-    cHalo.width = hSize;
-    cHalo.height = hSize;
-    const ctxH = cHalo.getContext("2d");
-    const halo = ctxH.createRadialGradient(hPad, hPad, qR * 0.25, hPad, hPad, qR * 2.0);
-    halo.addColorStop(0, "rgba(0, 229, 255, 0.52)");
-    halo.addColorStop(0.36, "rgba(37, 99, 235, 0.34)");
-    halo.addColorStop(0.66, "rgba(192, 132, 252, 0.24)");
-    halo.addColorStop(1, "rgba(2, 6, 20, 0)");
-    ctxH.fillStyle = halo;
-    ctxH.beginPath();
-    ctxH.arc(hPad, hPad, qR * 2.0, 0, Math.PI * 2);
-    ctxH.fill();
-
-    const bodyGrad = ctxH.createRadialGradient(hPad - qR * 0.28, hPad - qR * 0.32, qR * 0.06, hPad, hPad, qR);
-    bodyGrad.addColorStop(0, "rgba(224, 242, 254, 0.58)");
-    bodyGrad.addColorStop(0.32, "rgba(14, 165, 233, 0.34)");
-    bodyGrad.addColorStop(0.68, "rgba(99, 102, 241, 0.34)");
-    bodyGrad.addColorStop(0.90, "rgba(192, 132, 252, 0.44)");
-    bodyGrad.addColorStop(1, "rgba(0, 229, 255, 0.78)");
-    ctxH.fillStyle = bodyGrad;
-    ctxH.beginPath();
-    ctxH.arc(hPad, hPad, qR, 0, Math.PI * 2);
-    ctxH.fill();
-    this._spriteOrbHalo = cHalo;
-
-    // 3. Pre-render Orb Shell + Pink Lower-Left Rim + Double Neon Rim ONCE
-    const sPad = Math.ceil(qR * 1.32);
-    const sSize = sPad * 2;
-    const cShell = document.createElement("canvas");
-    cShell.width = sSize;
-    cShell.height = sSize;
-    const ctxS = cShell.getContext("2d");
-    const pinkRim = ctxS.createRadialGradient(sPad - qR * 0.62, sPad + qR * 0.58, 2, sPad - qR * 0.52, sPad + qR * 0.52, qR * 0.85);
-    pinkRim.addColorStop(0, "rgba(232, 121, 249, 0.48)");
-    pinkRim.addColorStop(1, "rgba(232, 121, 249, 0)");
-    ctxS.save();
-    ctxS.beginPath();
-    ctxS.arc(sPad, sPad, qR * 0.99, 0, Math.PI * 2);
-    ctxS.clip();
-    ctxS.fillStyle = pinkRim;
-    ctxS.fillRect(0, 0, sSize, sSize);
-    ctxS.restore();
-
-    const rimGrad = ctxS.createLinearGradient(sPad - qR, sPad - qR, sPad + qR, sPad + qR);
-    rimGrad.addColorStop(0, "#cffafe");
-    rimGrad.addColorStop(0.32, "#00e5ff");
-    rimGrad.addColorStop(0.68, "#60a5fa");
-    rimGrad.addColorStop(1, "#e879f9");
-    ctxS.strokeStyle = rimGrad;
-    ctxS.lineWidth = 2.8;
-    ctxS.shadowBlur = 24;
-    ctxS.shadowColor = "#00e5ff";
-    ctxS.beginPath();
-    ctxS.arc(sPad, sPad, qR, 0, Math.PI * 2);
-    ctxS.stroke();
-    this._spriteOrbShell = cShell;
-
-    // 4. Pre-render HIGH-FIDELITY 7-Ring Holographic Pedestal Sprite ONCE (exact match to reference image!)
-    this._spritePedestalBase = this._buildPedestalSprite(qR);
-  }
-
-  _buildPedestalSprite(R) {
-    // Wide canvas to hold full 7-ring pedestal + outer flares + vertical holographic light pillars
-    const pw = Math.ceil(R * 5.6);
-    const ph = Math.ceil(R * 2.6);
-    const canvas = document.createElement("canvas");
-    canvas.width = pw;
-    canvas.height = ph;
-    const ctx = canvas.getContext("2d");
-    const cx = pw * 0.5;
-    const py = ph * 0.66; // Pedestal center leaves upper room for subtle vertical projection curtains
-    const ratio = 0.215;
-
     ctx.save();
-
-    // A. Subtle vertical translucent cyan/blue holographic projection pillars rising behind the orb
-    for (const side of (-1, 1)) {
-      const px = cx + side * R * 1.44;
-      const beam = ctx.createLinearGradient(px, py, px, py - R * 1.55);
-      beam.addColorStop(0, side < 0 ? "rgba(0, 229, 255, 0.24)" : "rgba(168, 85, 247, 0.22)");
-      beam.addColorStop(0.5, "rgba(59, 130, 246, 0.08)");
-      beam.addColorStop(1, "rgba(2, 6, 20, 0)");
-      ctx.strokeStyle = beam;
-      ctx.lineWidth = 1.4;
+    for (const s of strands) {
+      const grad = ctx.createLinearGradient(0, cy + 80, w, cy - 120);
+      grad.addColorStop(0, s.c1);
+      grad.addColorStop(0.45, s.c2);
+      grad.addColorStop(1, s.c3);
       ctx.beginPath();
-      ctx.moveTo(px, py);
-      ctx.lineTo(px, py - R * 1.55);
-      ctx.stroke();
-
-      // Soft vertical light sheet inside the pillar
-      const sheet = ctx.createLinearGradient(px, py, px, py - R * 1.35);
-      sheet.addColorStop(0, side < 0 ? "rgba(34, 211, 238, 0.09)" : "rgba(168, 85, 247, 0.08)");
-      sheet.addColorStop(1, "rgba(2, 6, 20, 0)");
-      ctx.fillStyle = sheet;
-      ctx.fillRect(side < 0 ? px : px - R * 0.26, py - R * 1.35, R * 0.26, R * 1.35);
-    }
-
-    // B. Rich Multi-Layered Ambient Floor Glow Pool directly beneath the Orb
-    ctx.save();
-    ctx.translate(cx, py);
-    ctx.scale(1, ratio * 1.18);
-    const pool = ctx.createRadialGradient(0, -R * 0.12, R * 0.05, 0, 0, R * 2.45);
-    pool.addColorStop(0, "rgba(255, 255, 255, 0.92)");
-    pool.addColorStop(0.11, "rgba(165, 243, 252, 0.72)");
-    pool.addColorStop(0.26, "rgba(0, 229, 255, 0.42)");
-    pool.addColorStop(0.50, "rgba(29, 78, 216, 0.28)");
-    pool.addColorStop(0.76, "rgba(147, 51, 234, 0.18)");
-    pool.addColorStop(1, "rgba(2, 6, 20, 0)");
-    ctx.fillStyle = pool;
-    ctx.beginPath();
-    ctx.arc(0, 0, R * 2.45, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // C. Subtle Horizontal Radial Perspective Spokes & Outer HUD Ticks (exact futuristic tech grid)
-    const spokeAngles = [0, 0.42, 1.12, 2.02, 2.72, Math.PI, Math.PI + 0.42, Math.PI + 1.12, Math.PI + 2.02, Math.PI + 2.72];
-    for (const a of spokeAngles) {
-      const x1 = cx + Math.cos(a) * R * 0.88;
-      const y1 = py + Math.sin(a) * R * 0.88 * ratio;
-      const x2 = cx + Math.cos(a) * R * 2.34;
-      const y2 = py + Math.sin(a) * R * 2.34 * ratio;
-      const sg = ctx.createLinearGradient(x1, y1, x2, y2);
-      sg.addColorStop(0, Math.cos(a) >= 0 ? "rgba(192, 132, 252, 0.34)" : "rgba(56, 189, 248, 0.36)");
-      sg.addColorStop(0.7, Math.cos(a) >= 0 ? "rgba(168, 85, 247, 0.18)" : "rgba(34, 211, 238, 0.20)");
-      sg.addColorStop(1, "rgba(2, 6, 20, 0)");
-      ctx.strokeStyle = sg;
-      ctx.lineWidth = 1.0;
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = s.width;
+      ctx.shadowBlur = s.blur;
+      ctx.shadowColor = "#38bdf8";
+      for (let x = 0; x <= w; x += 16) {
+        const nx = x / w;
+        const y = this._ribbonY(nx, cy, t, s.amp, s.yOff, s.phase);
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
       ctx.stroke();
     }
 
-    // 60 precision HUD tick marks along the outer perimeter between Ring 5 and Ring 6
-    ctx.strokeStyle = "rgba(103, 232, 249, 0.25)";
-    ctx.lineWidth = 0.9;
-    ctx.beginPath();
-    for (let k = 0; k < 60; k++) {
-      const a = (Math.PI * 2 * k) / 60;
-      const rIn = k % 5 === 0 ? 1.94 : 2.01;
-      const rOut = 2.08;
-      ctx.moveTo(cx + Math.cos(a) * R * rIn, py + Math.sin(a) * R * rIn * ratio);
-      ctx.lineTo(cx + Math.cos(a) * R * rOut, py + Math.sin(a) * R * rOut * ratio);
-    }
-    ctx.stroke();
-
-    // Helper: draw full or partial glowing elliptical ring with left-cyan -> center-blue -> right-magenta gradient
-    const drawStyledRing = (rx, lw, stops, dash = [], blur = 14, glowColor = "#00e5ff", startA = 0, endA = Math.PI * 2, alpha = 1.0) => {
-      const ry = rx * ratio;
-      const g = ctx.createLinearGradient(cx - rx, py, cx + rx, py);
-      for (const [pos, col] of stops) g.addColorStop(pos, col);
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.setLineDash(dash);
-      ctx.strokeStyle = g;
-      ctx.lineWidth = lw;
-      ctx.lineCap = "round";
-      ctx.shadowBlur = blur;
-      ctx.shadowColor = glowColor;
+    // Sparkling energy particles gliding along the ribbons
+    for (const sp of this.trailSparks) {
+      sp.u = (sp.u + sp.speed * dt) % 1.0;
+      const st = strands[sp.ribbonIdx];
+      const sx = sp.u * w;
+      const sy = this._ribbonY(sp.u, cy, t, st.amp, st.yOff, st.phase);
+      ctx.fillStyle = sp.u > 0.6 ? "#f0abfc" : "#e0f2fe";
+      ctx.shadowBlur = 12;
+      ctx.shadowColor = sp.u > 0.6 ? "#d946ef" : "#22d3ee";
       ctx.beginPath();
-      ctx.ellipse(cx, py, rx, ry, 0, startA, endA);
-      ctx.stroke();
-      ctx.restore();
-    };
-
-    // D. EXACT 7 CONCENTRIC RINGS (inner -> outer matching reference image)
-    // Ring 7 (outermost subtle atmospheric radar ring)
-    drawStyledRing(
-      R * 2.38, 1.0,
-      [[0, "rgba(34,211,238,0.18)"], [0.35, "rgba(59,130,246,0.22)"], [0.75, "rgba(168,85,247,0.24)"], [1, "rgba(232,121,249,0.16)"]],
-      [16, 14], 6, "#38bdf8", 0, Math.PI * 2, 0.72
-    );
-
-    // Ring 6 (outer segmented circuit ring with glowing nodes)
-    drawStyledRing(
-      R * 2.08, 1.35,
-      [[0, "#22d3ee"], [0.35, "#3b82f6"], [0.72, "#a855f7"], [1, "#e879f9"]],
-      [26, 10, 8, 10], 10, "#38bdf8", 0, Math.PI * 2, 0.78
-    );
-
-    // Ring 5 (HERO PROMINENT OUTER RING: bright cyan-blue left -> vivid purple-magenta right!)
-    drawStyledRing(
-      R * 1.76, 5.2,
-      [[0, "rgba(0,229,255,0.34)"], [0.42, "rgba(37,99,235,0.30)"], [0.76, "rgba(168,85,247,0.38)"], [1, "rgba(240,171,252,0.42)"]],
-      [], 18, "#38bdf8", 0, Math.PI * 2, 0.85
-    );
-    drawStyledRing(
-      R * 1.76, 2.5,
-      [[0, "#a5f3fc"], [0.22, "#00e5ff"], [0.48, "#3b82f6"], [0.76, "#a855f7"], [0.92, "#e879f9"], [1, "#fae8ff"]],
-      [], 14, "#00e5ff", 0, Math.PI * 2, 0.98
-    );
-
-    // Ring 4 (Dual precision track: crisp thin hairline + vivid neon violet-magenta right-front arc & ice-cyan left-front arc)
-    drawStyledRing(
-      R * 1.46, 1.25,
-      [[0, "#38bdf8"], [0.5, "#60a5fa"], [1, "#c084fc"]],
-      [], 8, "#38bdf8", 0, Math.PI * 2, 0.68
-    );
-    // Vivid magenta-violet highlight arc on right curve of Ring 4 (signature detail of reference image)
-    drawStyledRing(
-      R * 1.46, 3.0,
-      [[0, "#8b5cf6"], [0.5, "#e879f9"], [1, "#ffffff"]],
-      [], 16, "#e879f9", -0.35, 0.58, 0.96
-    );
-    // Bright ice-cyan highlight arc on left curve of Ring 4
-    drawStyledRing(
-      R * 1.46, 2.8,
-      [[0, "#ffffff"], [0.5, "#67e8f9"], [1, "#0ea5e9"]],
-      [], 16, "#00e5ff", Math.PI - 0.55, Math.PI + 0.35, 0.95
-    );
-
-    // Ring 3 (Strong mid-inner energy ring: bright cyan left -> cobalt front -> electric violet right)
-    drawStyledRing(
-      R * 1.18, 2.3,
-      [[0, "#cffafe"], [0.28, "#22d3ee"], [0.52, "#3b82f6"], [0.80, "#a855f7"], [1, "#f0abfc"]],
-      [], 14, "#22d3ee", 0, Math.PI * 2, 0.96
-    );
-    // Extra front-half brightness accent on Ring 3
-    drawStyledRing(
-      R * 1.18, 1.5,
-      [[0, "#ffffff"], [0.45, "#a5f3fc"], [0.85, "#e9d5ff"], [1, "#ffffff"]],
-      [38, 12], 10, "#67e8f9", 0.15, Math.PI - 0.15, 0.85
-    );
-
-    // Ring 2 (Inner bright electric cyan-blue ring)
-    drawStyledRing(
-      R * 0.90, 2.1,
-      [[0, "#e0f2fe"], [0.35, "#00e5ff"], [0.68, "#60a5fa"], [1, "#d8b4fe"]],
-      [], 14, "#00e5ff", 0, Math.PI * 2, 0.96
-    );
-
-    // Ring 1 (Innermost super-luminous white-cyan core ring directly under orb)
-    drawStyledRing(
-      R * 0.62, 2.2,
-      [[0, "#ffffff"], [0.5, "#cffafe"], [1, "#ffffff"]],
-      [], 16, "#67e8f9", 0, Math.PI * 2, 1.0
-    );
-
-    // E. Pinpoint Glowing Tech Nodes sitting on Outer Ring 6 & Ring 5 intersections (matching reference image)
-    const nodeSpots = [
-      { r: 2.08, a: 0.08, c: "#f0abfc", sz: 2.6 },
-      { r: 2.08, a: 0.42, c: "#c084fc", sz: 2.2 },
-      { r: 2.08, a: 2.72, c: "#67e8f9", sz: 2.3 },
-      { r: 2.08, a: Math.PI - 0.06, c: "#a5f3fc", sz: 2.7 },
-      { r: 2.08, a: Math.PI + 0.42, c: "#38bdf8", sz: 2.0 },
-      { r: 2.08, a: Math.PI * 2 - 0.42, c: "#d946ef", sz: 2.1 },
-      { r: 1.76, a: 0.14, c: "#ffffff", sz: 2.8 },
-      { r: 1.76, a: Math.PI - 0.12, c: "#ffffff", sz: 2.8 },
-      { r: 1.46, a: 0.34, c: "#fae8ff", sz: 2.2 },
-      { r: 1.46, a: Math.PI - 0.34, c: "#e0f2fe", sz: 2.2 },
-    ];
-    for (const nd of nodeSpots) {
-      const nx = cx + Math.cos(nd.a) * R * nd.r;
-      const ny = py + Math.sin(nd.a) * R * nd.r * ratio;
-      const ng = ctx.createRadialGradient(nx, ny, 0.4, nx, ny, nd.sz * 3.2);
-      ng.addColorStop(0, "#ffffff");
-      ng.addColorStop(0.35, nd.c);
-      ng.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = ng;
-      ctx.beginPath();
-      ctx.arc(nx, ny, nd.sz * 3.2, 0, Math.PI * 2);
+      ctx.arc(sx, sy, sp.size, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
+  }
 
-    // F. Intense Specular Side Light Flares at Far-Left (Cyan) & Far-Right (Pink-Magenta) of Ring 5
-    const paintFlare = (fx, fy, coreCol, haloCol, rxFlare, ryFlare) => {
-      ctx.save();
-      ctx.translate(fx, fy);
-      ctx.scale(1, ryFlare / rxFlare);
-      const fg = ctx.createRadialGradient(0, 0, 1, 0, 0, rxFlare);
+  _drawPedestal(ctx, cx, py, baseR, t, activeBoost) {
+    /* Vòng tròn hiệu ứng Holographic dưới chân AI Orb bám sát ảnh mẫu:
+     * - 7 lớp vòng sáng đồng tâm phối cảnh phẳng (tỉ lệ ry/rx ≈ 0.215)
+     * - Chuyển sắc trái Cyan/Xanh điện (#cffafe -> #00e5ff -> #2563eb) sang phải Tím/Hồng neon (#8b5cf6 -> #c084fc -> #f0abfc)
+     * - Lõi phản chiếu sáng trắng-cyan ngay dưới cực nam quả cầu
+     * - Vòng cung HUD phân đoạn quay ngược chiều + điểm lóe sáng specular hai bên vai vòng
+     * - Lưới tia phối cảnh mờ + vạch chia thước HUD vòng ngoài + hạt sáng li ti quanh đĩa
+     */
+    const ratio = 0.215;
+    ctx.save();
+
+    // 1. Vách ánh sáng holographic mờ dựng đứng nhẹ ở 2 mép ngoài bệ (chi tiết mảnh như ảnh mẫu)
+    for (const side of (-1, 1)) {
+      const px = cx + side * baseR * 1.62;
+      const beamH = baseR * 1.25;
+      const beam = ctx.createLinearGradient(px, py, px, py - beamH);
+      beam.addColorStop(0, side < 0 ? "rgba(0, 229, 255, 0.22)" : "rgba(192, 132, 252, 0.22)");
+      beam.addColorStop(0.45, "rgba(56, 189, 248, 0.08)");
+      beam.addColorStop(1, "rgba(2, 6, 20, 0)");
+      ctx.strokeStyle = beam;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(px, py - beamH);
+      ctx.stroke();
+    }
+
+    // 2. Nền hào quang lan tỏa trên mặt sàn (trái cyan-xanh dương, phải tím-hồng)
+    const floorGlow = ctx.createRadialGradient(cx, py, 3, cx, py, baseR * 2.45);
+    floorGlow.addColorStop(0.0, `rgba(224, 242, 254, ${0.84 + activeBoost * 0.12})`);
+    floorGlow.addColorStop(0.14, `rgba(0, 229, 255, ${0.56 + activeBoost * 0.14})`);
+    floorGlow.addColorStop(0.36, `rgba(37, 99, 235, ${0.30 + activeBoost * 0.10})`);
+    floorGlow.addColorStop(0.62, `rgba(147, 51, 234, ${0.20 + activeBoost * 0.08})`);
+    floorGlow.addColorStop(1.0, "rgba(2, 6, 20, 0)");
+    ctx.fillStyle = floorGlow;
+    ctx.beginPath();
+    ctx.ellipse(cx, py, baseR * 2.45, baseR * 2.45 * ratio * 1.15, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Phản quang tím neon lệch phải nhẹ tạo chiều sâu hai tông màu chuẩn ảnh mẫu
+    const rightPurplePool = ctx.createRadialGradient(
+      cx + baseR * 1.05, py, 4,
+      cx + baseR * 1.05, py, baseR * 1.35
+    );
+    rightPurplePool.addColorStop(0, "rgba(217, 70, 239, 0.28)");
+    rightPurplePool.addColorStop(0.55, "rgba(139, 92, 246, 0.12)");
+    rightPurplePool.addColorStop(1, "rgba(2, 6, 20, 0)");
+    ctx.fillStyle = rightPurplePool;
+    ctx.beginPath();
+    ctx.ellipse(cx + baseR * 0.85, py, baseR * 1.5, baseR * 0.36, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 3. Lưới tia phối cảnh xuyên tâm mờ & vạch chia la bàn HUD vòng ngoài
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.14)";
+    ctx.lineWidth = 1;
+    for (let k = 0; k < 16; k++) {
+      const a = (Math.PI * 2 * k) / 16 + t * 0.03;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * baseR * 0.45, py + Math.sin(a) * baseR * 0.45 * ratio);
+      ctx.lineTo(cx + Math.cos(a) * baseR * 2.24, py + Math.sin(a) * baseR * 2.24 * ratio);
+      ctx.stroke();
+    }
+
+    // 48 vạch thước nhỏ quanh chu vi ngoài (4 hướng chính dài hơn)
+    for (let k = 0; k < 48; k++) {
+      const a = (Math.PI * 2 * k) / 48;
+      const isMajor = k % 12 === 0;
+      const isMid = k % 6 === 0;
+      const rIn = isMajor ? 2.08 : isMid ? 2.16 : 2.20;
+      const rOut = isMajor ? 2.38 : isMid ? 2.30 : 2.27;
+      ctx.strokeStyle = Math.cos(a) > 0.2 ? "rgba(216, 180, 254, 0.42)" : "rgba(103, 232, 249, 0.42)";
+      ctx.lineWidth = isMajor ? 1.5 : 1.0;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * baseR * rIn, py + Math.sin(a) * baseR * rIn * ratio);
+      ctx.lineTo(cx + Math.cos(a) * baseR * rOut, py + Math.sin(a) * baseR * rOut * ratio);
+      ctx.stroke();
+    }
+
+    // Hàm tạo gradient ngang chuẩn ảnh mẫu cho từng vòng
+    const makeRingGrad = (rx, leftCol, midCol, rightCol, farRightCol) => {
+      const g = ctx.createLinearGradient(cx - rx, py, cx + rx, py);
+      g.addColorStop(0.0, leftCol);
+      g.addColorStop(0.32, midCol);
+      g.addColorStop(0.68, rightCol);
+      g.addColorStop(1.0, farRightCol);
+      return g;
+    };
+
+    // 4. 7 lớp vòng sáng đồng tâm sắc nét (mô phỏng đúng số lượng & độ dày mỏng đan xen của ảnh mẫu)
+    const concentricRings = [
+      // Ring 7 (ngoài cùng): viền đứt mảnh kỹ thuật
+      { mul: 2.26, lw: 1.15, dash: [8, 9], dir: 1, spd: 12, blur: 10, cols: ["#38bdf8", "#2563eb", "#9333ea", "#e879f9"], alpha: 0.72 },
+      // Ring 6: vòng sáng lớn liên tục ngoài (rất rõ nét, trái cyan -> phải tím hồng)
+      { mul: 1.94, lw: 2.4, dash: [], dir: -1, spd: 0, blur: 16, cols: ["#22d3ee", "#3b82f6", "#a855f7", "#f0abfc"], alpha: 0.94 },
+      // Ring 5: vòng dữ liệu phân đoạn nét trung bình
+      { mul: 1.66, lw: 1.65, dash: [38, 12, 10, 10], dir: 1, spd: 18, blur: 14, cols: ["#67e8f9", "#38bdf8", "#8b5cf6", "#e879f9"], alpha: 0.88 },
+      // Ring 4: vòng sáng chính dày nhất (nổi bật nhất ở giữa đĩa)
+      { mul: 1.36, lw: 2.9, dash: [], dir: 1, spd: 0, blur: 20, cols: ["#cffafe", "#00e5ff", "#6366f1", "#e879f9"], alpha: 0.98 },
+      // Ring 3: vòng HUD cung ngắn xoay ngược chiều
+      { mul: 1.08, lw: 2.1, dash: [28, 10, 14, 10], dir: -1, spd: 22, blur: 16, cols: ["#a5f3fc", "#22d3ee", "#818cf8", "#d946ef"], alpha: 0.94 },
+      // Ring 2: vòng lõi trong liền mạch sáng rực
+      { mul: 0.80, lw: 2.3, dash: [], dir: 1, spd: 0, blur: 18, cols: ["#e0f2fe", "#00e5ff", "#60a5fa", "#c084fc"], alpha: 0.98 },
+      // Ring 1 (trong cùng): vòng tâm trắng-cyan phát sáng mạnh
+      { mul: 0.52, lw: 2.0, dash: [], dir: 1, spd: 0, blur: 18, cols: ["#ffffff", "#a5f3fc", "#67e8f9", "#e0f2fe"], alpha: 1.0 },
+    ];
+
+    for (const r of concentricRings) {
+      const rx = baseR * r.mul;
+      const ry = rx * ratio;
+      ctx.beginPath();
+      ctx.setLineDash(r.dash);
+      if (r.dash.length) ctx.lineDashOffset = r.dir * t * r.spd;
+      ctx.globalAlpha = r.alpha;
+      ctx.strokeStyle = makeRingGrad(rx, r.cols[0], r.cols[1], r.cols[2], r.cols[3]);
+      ctx.lineWidth = r.lw;
+      ctx.shadowBlur = r.blur;
+      ctx.shadowColor = r.mul > 1.45 ? "#a855f7" : "#00e5ff";
+      ctx.ellipse(cx, py, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+
+    // 5. Cung sáng dày nổi bật (Glowing Tech Arcs) quay chậm trên vòng 3 & vòng 5 + điểm lóe sáng ở 2 vai vòng
+    const arcSpecs = [
+      { mul: 1.36, start: -0.25 + t * 0.28, span: 0.72, lw: 3.8, color: "#f0abfc", glow: "#e879f9" },
+      { mul: 1.36, start: Math.PI - 0.35 + t * 0.28, span: 0.85, lw: 3.8, color: "#cffafe", glow: "#00e5ff" },
+      { mul: 1.94, start: 0.12 - t * 0.20, span: 0.65, lw: 3.2, color: "#e879f9", glow: "#d946ef" },
+      { mul: 1.94, start: Math.PI + 0.10 - t * 0.20, span: 0.78, lw: 3.2, color: "#a5f3fc", glow: "#22d3ee" },
+    ];
+    for (const a of arcSpecs) {
+      const rx = baseR * a.mul;
+      const ry = rx * ratio;
+      ctx.beginPath();
+      ctx.strokeStyle = a.color;
+      ctx.lineWidth = a.lw;
+      ctx.lineCap = "round";
+      ctx.shadowBlur = 20;
+      ctx.shadowColor = a.glow;
+      ctx.ellipse(cx, py, rx, ry, 0, a.start, a.start + a.span);
+      ctx.stroke();
+    }
+
+    // 6. Đĩa lõi sáng trắng-cyan phản chiếu trực tiếp ngay dưới cực nam quả cầu
+    const coreDisk = ctx.createRadialGradient(cx, py, 1, cx, py, baseR * 0.48);
+    coreDisk.addColorStop(0.0, "rgba(255, 255, 255, 0.95)");
+    coreDisk.addColorStop(0.35, "rgba(165, 243, 252, 0.65)");
+    coreDisk.addColorStop(0.75, "rgba(0, 229, 255, 0.24)");
+    coreDisk.addColorStop(1.0, "rgba(0, 229, 255, 0)");
+    ctx.fillStyle = coreDisk;
+    ctx.beginPath();
+    ctx.ellipse(cx, py, baseR * 0.48, baseR * 0.48 * ratio, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Điểm lóe sáng specular hai bên trái/phải của vành đĩa (tạo cảm giác kính phát sáng cao cấp)
+    const flares = [
+      { x: cx - baseR * 1.36, y: py, col: "#cffafe", glow: "#00e5ff", rx: 14, ry: 4.5 },
+      { x: cx + baseR * 1.36, y: py, col: "#fae8ff", glow: "#e879f9", rx: 14, ry: 4.5 },
+      { x: cx - baseR * 1.94, y: py, col: "#a5f3fc", glow: "#22d3ee", rx: 11, ry: 3.5 },
+      { x: cx + baseR * 1.94, y: py, col: "#f0abfc", glow: "#c084fc", rx: 11, ry: 3.5 },
+    ];
+    for (const fl of flares) {
+      const fg = ctx.createRadialGradient(fl.x, fl.y, 0.5, fl.x, fl.y, fl.rx);
       fg.addColorStop(0, "#ffffff");
-      fg.addColorStop(0.22, coreCol);
-      fg.addColorStop(0.58, haloCol);
+      fg.addColorStop(0.4, fl.col);
       fg.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = fg;
       ctx.beginPath();
-      ctx.arc(0, 0, rxFlare, 0, Math.PI * 2);
+      ctx.ellipse(fl.x, fl.y, fl.rx, fl.ry, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.restore();
-    };
-    paintFlare(cx - R * 1.75, py + R * 0.03, "rgba(103, 232, 249, 0.92)", "rgba(0, 229, 255, 0.25)", R * 0.34, R * 0.11);
-    paintFlare(cx + R * 1.75, py + R * 0.03, "rgba(240, 171, 252, 0.95)", "rgba(217, 70, 239, 0.28)", R * 0.36, R * 0.11);
-    paintFlare(cx, py - R * 0.04, "rgba(207, 250, 254, 0.95)", "rgba(0, 229, 255, 0.32)", R * 0.56, R * 0.15);
+    }
 
+    // 7. Các hạt sáng vệ tinh & tia sáng nhỏ chạy quanh các vòng bệ
+    for (const sp of this.pedestalSparks) {
+      const ang = sp.angle + t * sp.speed;
+      const sx = cx + Math.cos(ang) * baseR * sp.ringMul;
+      const sy = py + Math.sin(ang) * baseR * sp.ringMul * ratio;
+      const twinkle = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * 4.0 + sp.phase));
+      const isRight = Math.cos(ang) > 0.15;
+      ctx.globalAlpha = twinkle;
+      ctx.fillStyle = isRight ? "#f5d0fe" : "#e0f2fe";
+      ctx.shadowBlur = 10;
+      ctx.shadowColor = isRight ? "#e879f9" : "#00e5ff";
+      ctx.beginPath();
+      ctx.arc(sx, sy, sp.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
     ctx.restore();
-    return canvas;
   }
 
-  _paintCrystallineHexEToCtx(ctx, cx, cy, scaleR) {
+  _drawCrystallineHexE(ctx, cx, cy, scaleR) {
+    // Ultra-crisp 3D Extruded Beveled Crystalline Hexagonal 'E' matching image_dd9e45.jpg
     const P = (nx, ny) => [cx + nx * scaleR, cy + ny * scaleR];
     const drawPoly = (pts, fillStyle, strokeStyle, lw = 1.4) => {
       ctx.beginPath();
@@ -575,6 +443,7 @@ class HolographicOrbRenderer {
       }
     };
 
+    // Outer hexagonal C-frame + bright diagonal crystalline crossbar
     const fTopLeft = [P(0.0, -0.90), P(-0.78, -0.45), P(-0.48, -0.27), P(0.0, -0.56)];
     const fTopRight = [P(0.0, -0.90), P(0.78, -0.45), P(0.57, -0.20), P(0.0, -0.56)];
     const fLeftSpine = [P(-0.78, -0.45), P(-0.78, 0.45), P(-0.48, 0.27), P(-0.48, -0.27)];
@@ -582,10 +451,11 @@ class HolographicOrbRenderer {
     const fBotRight = [P(0.0, 0.90), P(0.78, 0.45), P(0.78, 0.14), P(0.0, 0.56)];
     const fMidTop = [P(-0.48, 0.03), P(0.52, -0.32), P(0.78, -0.14), P(-0.22, 0.21)];
     const fMidBot = [P(-0.48, 0.03), P(-0.22, 0.21), P(0.78, -0.14), P(0.64, 0.06), P(-0.48, 0.27)];
+    // Inner dark glass hexagon cavity for crystal depth
     const innerCavity = [P(0, -0.56), P(0.52, -0.26), P(0.52, 0.26), P(0, 0.56), P(-0.48, 0.27), P(-0.48, -0.27)];
 
     ctx.save();
-    ctx.shadowBlur = 24;
+    ctx.shadowBlur = 28;
     ctx.shadowColor = "#00e5ff";
 
     drawPoly(innerCavity, "rgba(7, 22, 60, 0.58)", "rgba(103, 232, 249, 0.35)", 1.0);
@@ -630,6 +500,7 @@ class HolographicOrbRenderer {
     ctx.shadowColor = "#67e8f9";
     drawPoly(fMidTop, gMidTop, "#ffffff", 1.8);
 
+    // Extra crisp crystal bevel highlight line along inner top-left ridge
     ctx.beginPath();
     ctx.moveTo(...P(-0.78, -0.45));
     ctx.lineTo(...P(0.0, -0.90));
@@ -637,150 +508,73 @@ class HolographicOrbRenderer {
     ctx.strokeStyle = "rgba(255, 255, 255, 0.95)";
     ctx.lineWidth = 2.0;
     ctx.stroke();
-    ctx.restore();
-  }
 
-  _ribbonY(nx, cy, t, amp, yOff, phase) {
-    const slope = (0.48 - nx) * 195;
-    return cy + yOff + slope + Math.sin(nx * 4.8 + t * 0.72 + phase) * amp;
-  }
-
-  _drawEnergyRibbons(ctx, cx, cy, w, h, t) {
-    const strands = [
-      { width: 9.0, amp: 44, yOff: 44, phase: 0.0 },
-      { width: 1.6, amp: 44, yOff: 42, phase: 0.04 },
-      { width: 5.0, amp: 54, yOff: 30, phase: 0.55 },
-      { width: 1.3, amp: 54, yOff: 30, phase: 0.57 },
-      { width: 3.0, amp: 38, yOff: 58, phase: 1.75 },
-      { width: 1.1, amp: 49, yOff: 50, phase: 2.25 },
-    ];
-    ctx.save();
-    for (let i = 0; i < strands.length; i++) {
-      const s = strands[i];
-      ctx.beginPath();
-      ctx.strokeStyle = this._ribbonGrads ? this._ribbonGrads[i] : "#38bdf8";
-      ctx.lineWidth = s.width;
-      for (let x = 0; x <= w; x += 22) {
-        const nx = x / w;
-        const y = this._ribbonY(nx, cy, t, s.amp, s.yOff, s.phase);
-        if (x === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    }
-
-    for (const sp of this.trailSparks) {
-      sp.u = (sp.u + sp.speed) % 1.0;
-      const st = strands[sp.ribbonIdx];
-      const sx = sp.u * w;
-      const sy = this._ribbonY(sp.u, cy, t, st.amp, st.yOff, st.phase);
-      ctx.fillStyle = sp.u > 0.6 ? "rgba(217,70,239,0.34)" : "rgba(34,211,238,0.34)";
-      ctx.beginPath();
-      ctx.arc(sx, sy, sp.size * 2.3, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = sp.u > 0.6 ? "#f0abfc" : "#e0f2fe";
-      ctx.beginPath();
-      ctx.arc(sx, sy, sp.size, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-
-  _drawPedestal(ctx, cx, py, baseR, t, activeBoost, isListening) {
-    const ratio = 0.215;
-    ctx.save();
-
-    // 1. Stamp the pre-baked high-detail 7-ring pedestal sprite (< 0.08ms on GPU!)
-    if (this._spritePedestalBase) {
-      const sp = this._spritePedestalBase;
-      ctx.drawImage(sp, cx - sp.width * 0.5, py - sp.height * 0.66);
-    }
-
-    // 2. Smooth 60 FPS counter-rotating luminous HUD arc segments on Rings 3, 4, and 6 (ZERO shadowBlur!)
-    const animArcs = [
-      { r: baseR * 1.18, speed: 0.42, span: 1.05, lw: 2.2, grad: this._pedAnimGradIceMagenta },
-      { r: baseR * 1.46, speed: -0.32, span: 1.35, lw: 2.0, grad: this._pedAnimGradCyanViolet },
-      { r: baseR * 2.08, speed: 0.20, span: 0.85, lw: 1.7, grad: this._pedAnimGradCyanViolet },
-    ];
-    ctx.lineCap = "round";
-    for (let i = 0; i < animArcs.length; i++) {
-      const a = animArcs[i];
-      const start = t * a.speed * (activeBoost ? 1.9 : 1.0) + i * 2.1;
-      const ry = a.r * ratio;
-      ctx.strokeStyle = a.grad || "#67e8f9";
-      ctx.globalAlpha = 0.85;
-      ctx.lineWidth = a.lw;
-      ctx.beginPath();
-      ctx.ellipse(cx, py, a.r, ry, 0, start, start + a.span);
-      ctx.stroke();
-
-      // Opposite mirror arc for balanced holographic sweep
-      ctx.globalAlpha = 0.62;
-      ctx.beginPath();
-      ctx.ellipse(cx, py, a.r, ry, 0, start + Math.PI, start + Math.PI + a.span * 0.72);
-      ctx.stroke();
-    }
-
-    // 3. Expanding 60 FPS sonar wave along the pedestal plane when actively listening
-    if (isListening) {
-      const p = (t * 0.85) % 1.0;
-      const sr = baseR * (0.65 + p * 1.65);
-      ctx.globalAlpha = (1 - p) * 0.82;
-      ctx.strokeStyle = "#67e8f9";
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.ellipse(cx, py, sr, sr * ratio, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    // 4. Delicate 60 FPS floating micro-sparks rising gently above the rings
-    for (const sp of this.pedestalSparks) {
-      sp.lift = (sp.lift + sp.speed * 0.008) % 1.0;
-      const ang = sp.ang + t * 0.08;
-      const sx = cx + Math.cos(ang) * baseR * sp.dist;
-      const sy = py + Math.sin(ang) * baseR * sp.dist * ratio - sp.lift * baseR * 0.36;
-      const fade = Math.sin(sp.lift * Math.PI);
-      ctx.globalAlpha = fade * 0.85;
-      ctx.fillStyle = sp.rightSide ? "#f0abfc" : "#a5f3fc";
-      ctx.fillRect(sx - sp.size * 0.5, sy - sp.size * 0.5, sp.size * 1.4, sp.size * 1.4);
-    }
-
-    ctx.globalAlpha = 1;
     ctx.restore();
   }
 
   _drawOrb(ctx, cx, cy, R, t, mode) {
     const isListening = mode === "listening";
     const isBusy = mode === "processing";
-    const speed = isBusy ? 2.4 : isListening ? 1.85 : 0.72;
+    const speed = isBusy ? 2.5 : isListening ? 1.85 : 0.72;
     const liveAmp = isListening ? (state.liveAudioLevel || 0) * 0.08 : 0;
-    const pulse = 1 + liveAmp + Math.sin(t * (isListening ? 6.0 : 2.1)) * (isListening ? 0.042 : 0.012);
+    const pulse = 1 + liveAmp + Math.sin(t * (isListening ? 6.0 : 2.1)) * (isListening ? 0.045 : 0.014);
     const radius = R * pulse;
 
     ctx.save();
 
+    // Expanding sonar energy ring when voice listening is active!
     if (isListening) {
       const wavePhase = (t * 0.9) % 1.0;
+      ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, radius * (1.06 + wavePhase * 0.75), 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(0, 229, 255, ${(1 - wavePhase) * 0.75})`;
-      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = `rgba(0, 229, 255, ${(1 - wavePhase) * 0.72})`;
+      ctx.lineWidth = 2.4;
+      ctx.shadowBlur = 18;
+      ctx.shadowColor = "#00e5ff";
       ctx.stroke();
+      ctx.restore();
     }
 
-    if (this._spriteOrbHalo) {
-      const hw = this._spriteOrbHalo.width * pulse;
-      const hh = this._spriteOrbHalo.height * pulse;
-      ctx.drawImage(this._spriteOrbHalo, cx - hw * 0.5, cy - hh * 0.5, hw, hh);
+    // Dual-tone outer atmosphere halo (ice-cyan top/right + neon magenta-purple bottom-left)
+    const halo = ctx.createRadialGradient(cx, cy, radius * 0.25, cx, cy, radius * 2.0);
+    if (isListening) {
+      halo.addColorStop(0, "rgba(52, 211, 153, 0.52)");
+      halo.addColorStop(0.38, "rgba(0, 229, 255, 0.36)");
+      halo.addColorStop(0.68, "rgba(168, 85, 247, 0.24)");
+      halo.addColorStop(1, "rgba(2, 6, 20, 0)");
+    } else {
+      halo.addColorStop(0, "rgba(0, 229, 255, 0.52)");
+      halo.addColorStop(0.36, "rgba(37, 99, 235, 0.34)");
+      halo.addColorStop(0.66, "rgba(192, 132, 252, 0.24)");
+      halo.addColorStop(1, "rgba(2, 6, 20, 0)");
     }
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 2.0, 0, Math.PI * 2);
+    ctx.fill();
 
+    // Luminous translucent 3D glass sphere body
+    const bodyGrad = ctx.createRadialGradient(cx - radius * 0.28, cy - radius * 0.32, radius * 0.06, cx, cy, radius);
+    bodyGrad.addColorStop(0, "rgba(224, 242, 254, 0.58)");
+    bodyGrad.addColorStop(0.32, "rgba(14, 165, 233, 0.34)");
+    bodyGrad.addColorStop(0.68, "rgba(99, 102, 241, 0.34)");
+    bodyGrad.addColorStop(0.90, "rgba(192, 132, 252, 0.44)");
+    bodyGrad.addColorStop(1, "rgba(0, 229, 255, 0.78)");
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Clipped internal holographic globe (curved energy arcs + dense continent dot-matrix)
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, radius * 0.985, 0, Math.PI * 2);
     ctx.clip();
 
-    ctx.strokeStyle = "rgba(165, 243, 252, 0.24)";
-    ctx.lineWidth = 1.0;
+    // Fine glowing curved energy shells inside the sphere
+    ctx.strokeStyle = "rgba(165, 243, 252, 0.26)";
+    ctx.lineWidth = 1.1;
     for (let m = -2; m <= 2; m++) {
       ctx.beginPath();
       ctx.ellipse(cx, cy + m * radius * 0.31, radius * Math.cos(m * 0.33), radius * 0.14, 0, 0, Math.PI * 2);
@@ -793,6 +587,7 @@ class HolographicOrbRenderer {
       ctx.stroke();
     }
 
+    // Rotating 3D digital world continent micro-dots
     const rotY = t * 0.38 * speed;
     const rotX = 0.24;
     const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
@@ -803,24 +598,30 @@ class HolographicOrbRenderer {
       const z1 = p.x * sinY + p.z * cosY;
       const y2 = p.y * cosX - z1 * sinX;
       const z2 = p.y * sinX + z1 * cosX;
-      if (z2 < -0.22) continue;
+      if (z2 < -0.25) continue;
       const alpha = Math.min(1.0, Math.max(0.14, (z2 + 0.5) * (p.land ? 0.92 : 0.38)));
       const px = cx + x1 * radius * 0.94;
       const py = cy + y2 * radius * 0.94;
       ctx.fillStyle = p.hue;
       ctx.globalAlpha = alpha;
-      const sz = p.land ? 3.2 : 1.9;
-      ctx.fillRect(px - sz * 0.5, py - sz * 0.5, sz, sz);
+      ctx.beginPath();
+      ctx.arc(px, py, p.land ? 1.85 : 1.05, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.globalAlpha = 1;
+
+    // Soft magenta-pink inner rim glow at lower-left of sphere (exact detail from image_dd9e45.jpg!)
+    const pinkRim = ctx.createRadialGradient(cx - radius * 0.65, cy + radius * 0.62, 2, cx - radius * 0.55, cy + radius * 0.55, radius * 0.85);
+    pinkRim.addColorStop(0, "rgba(232, 121, 249, 0.45)");
+    pinkRim.addColorStop(1, "rgba(232, 121, 249, 0)");
+    ctx.fillStyle = pinkRim;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.restore();
 
-    if (this._spriteOrbShell) {
-      const sw = this._spriteOrbShell.width * pulse;
-      const sh = this._spriteOrbShell.height * pulse;
-      ctx.drawImage(this._spriteOrbShell, cx - sw * 0.5, cy - sh * 0.5, sw, sh);
-    }
-
+    // 3 Crisp Tilted Orbital Rings + 5 Luminous Orbiting Energy Spheres (matching image_dd9e45.jpg)
     const orbits = [
       { tilt: -0.46, rx: radius * 1.35, ry: radius * 0.44, color: "#22d3ee", nodes: [{ ph: 0.4, sz: 4.8 }, { ph: 3.55, sz: 3.4 }] },
       { tilt: 0.44, rx: radius * 1.32, ry: radius * 0.43, color: "#e879f9", nodes: [{ ph: 1.9, sz: 4.4 }, { ph: 5.1, sz: 3.2 }] },
@@ -832,14 +633,10 @@ class HolographicOrbRenderer {
       ctx.rotate(o.tilt + Math.sin(t * 0.32 + i) * 0.035);
       ctx.beginPath();
       ctx.strokeStyle = o.color;
-      ctx.globalAlpha = 0.22;
-      ctx.lineWidth = 4.6;
-      ctx.ellipse(0, 0, o.rx, o.ry, 0, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.globalAlpha = 0.88;
-      ctx.lineWidth = 1.5;
+      ctx.globalAlpha = 0.84;
+      ctx.lineWidth = 1.65;
+      ctx.shadowBlur = 14;
+      ctx.shadowColor = o.color;
       ctx.ellipse(0, 0, o.rx, o.ry, 0, 0, Math.PI * 2);
       ctx.stroke();
 
@@ -847,81 +644,113 @@ class HolographicOrbRenderer {
         const ang = t * (0.95 + i * 0.25) * speed + nd.ph;
         const nx = Math.cos(ang) * o.rx;
         const ny = Math.sin(ang) * o.ry;
-        ctx.globalAlpha = 0.35;
-        ctx.fillStyle = o.color;
-        ctx.beginPath();
-        ctx.arc(nx, ny, nd.sz * 2.1, 0, Math.PI * 2);
-        ctx.fill();
+        const ng = ctx.createRadialGradient(nx, ny, 0.5, nx, ny, nd.sz * 2.2);
+        ng.addColorStop(0, "#ffffff");
+        ng.addColorStop(0.4, o.color);
+        ng.addColorStop(1, "rgba(0,0,0,0)");
         ctx.globalAlpha = 1;
+        ctx.fillStyle = ng;
+        ctx.beginPath();
+        ctx.arc(nx, ny, nd.sz * 2.2, 0, Math.PI * 2);
+        ctx.fill();
         ctx.fillStyle = "#ffffff";
         ctx.beginPath();
-        ctx.arc(nx, ny, nd.sz * 0.62, 0, Math.PI * 2);
+        ctx.arc(nx, ny, nd.sz * 0.58, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
     });
 
-    if (this._spriteHexE) {
-      const ew = this._spriteHexE.width * pulse;
-      const eh = this._spriteHexE.height * pulse;
-      ctx.drawImage(this._spriteHexE, cx - ew * 0.5, cy - eh * 0.5, ew, eh);
-    }
+    // Radiant Multi-Stop Neon Rim around Sphere
+    const rimGrad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
+    rimGrad.addColorStop(0, "#cffafe");
+    rimGrad.addColorStop(0.32, "#00e5ff");
+    rimGrad.addColorStop(0.68, "#60a5fa");
+    rimGrad.addColorStop(1, "#e879f9");
+    ctx.strokeStyle = rimGrad;
+    ctx.lineWidth = 2.8;
+    ctx.shadowBlur = 26;
+    ctx.shadowColor = isListening ? "#34d399" : "#00e5ff";
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Central 3D Crystalline Hexagonal 'E' Emblem
+    this._drawCrystallineHexE(ctx, cx, cy, radius * 0.50);
 
     ctx.restore();
   }
 
-  _drawParticles(ctx, w, h, t) {
+  _drawParticles(ctx, w, h, t, dt) {
     ctx.save();
     for (const p of this.particles) {
-      p.y -= p.speed;
+      p.y -= p.speed * (dt * 60.0);
       if (p.y < 0) p.y = 1;
       const x = p.x * w + Math.sin(t + p.phase) * 8;
       const y = p.y * h;
       ctx.fillStyle = p.color;
       ctx.globalAlpha = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(t * 2 + p.phase));
-      ctx.fillRect(x - p.size * 0.5, y - p.size * 0.5, p.size * 1.6, p.size * 1.6);
+      ctx.beginPath();
+      ctx.arc(x, y, p.size, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   }
 
-  _renderSingleFrame() {
-    if (state.activePage !== "dashboard" || this.w <= 0 || this.h <= 0) return;
-    const ctx = this.ctx;
-    ctx.clearRect(0, 0, this.w, this.h);
+  _updateWaveform60FPS(t) {
+    if (!this._waveBars || this._waveBars.length === 0) {
+      this._waveBars = Array.from(document.querySelectorAll("#wave-left .wave-bar, #wave-right .wave-bar"));
+    }
+    const targetLvl = state.mode === "listening" ? Math.max(0.22, state.liveAudioLevel || 0) : (state.mode === "speaking" ? 0.42 : 0.0);
+    // Nội suy mượt ở 60 FPS giúp thanh sóng âm chuyển động cực êm, không giật cục
+    this._smoothAudioLevel += (targetLvl - this._smoothAudioLevel) * 0.22;
+    const isActive = state.mode === "listening" || state.mode === "speaking";
 
-    const stageEl = document.getElementById("dash-main-stage");
-    const stageW = stageEl && stageEl.clientWidth > 200 ? stageEl.clientWidth : this.w;
-    const stageLeft = stageEl ? stageEl.offsetLeft : 0;
-    const cx = stageLeft + stageW * 0.5;
-    const orbR = Math.max(60, Math.min(stageW * 0.245, this.h * 0.19));
-    const cy = this.h * 0.445;
-    const pedestalY = cy + orbR * 1.38;
-    const isListening = state.mode === "listening";
-    const boost = isListening || state.mode === "processing" ? 1 : 0;
-
-    this._rebuildSprites(orbR);
-    this._rebuildCachedGradients(cx, cy, orbR);
-
-    this._drawEnergyRibbons(ctx, cx, cy, this.w, this.h, this.t);
-    this._drawParticles(ctx, this.w, this.h, this.t);
-    this._drawPedestal(ctx, cx, pedestalY, orbR, this.t, boost, isListening);
-    this._drawOrb(ctx, cx, cy, orbR, this.t, state.mode);
+    for (let i = 0; i < this._waveBars.length; i++) {
+      const bar = this._waveBars[i];
+      if (isActive) {
+        const wave = 0.5 + 0.5 * Math.sin(t * 9.5 + i * 0.55) * Math.cos(t * 5.2 - i * 0.35);
+        const scale = 0.55 + this._smoothAudioLevel * (0.95 + wave * 1.15);
+        bar.style.transform = `scaleY(${scale.toFixed(3)})`;
+      } else {
+        // Nhịp thở rất nhẹ 60 FPS ở trạng thái chờ
+        const idleBreath = 0.92 + 0.08 * Math.sin(t * 2.2 + i * 0.35);
+        bar.style.transform = `scaleY(${idleBreath.toFixed(3)})`;
+      }
+    }
   }
 
   _loop(ts = 0) {
-    if (!this._shouldAnimate()) {
+    if (!this.isVisible || document.hidden) {
       this._rafId = null;
       return;
     }
     this._rafId = requestAnimationFrame((nextTs) => this._loop(nextTs));
-    // Khóa nhịp mượt chuẩn 60 FPS (15.0ms để màn 60Hz chạy đủ 60 FPS và màn 120/144Hz không lãng phí GPU)
-    if (ts && this._lastFrameTs && (ts - this._lastFrameTs) < 15.0) {
-      return;
-    }
-    const dt = this._lastFrameTs ? Math.min(0.05, (ts - this._lastFrameTs) / 1000) : 0.0166;
+
+    // Chạy mượt đúng 60 FPS gốc của màn hình (dùng delta-time chuẩn hóa theo giây, bỏ hoàn toàn giới hạn 30 FPS)
+    const dt = this._lastFrameTs ? Math.min(0.05, Math.max(0.001, (ts - this._lastFrameTs) / 1000.0)) : (1 / 60);
     this._lastFrameTs = ts;
     this.t += dt;
-    this._renderSingleFrame();
+
+    if (state.activePage === "dashboard" && this.w > 0 && this.h > 0) {
+      const ctx = this.ctx;
+      ctx.clearRect(0, 0, this.w, this.h);
+
+      const stageEl = document.getElementById("dash-main-stage");
+      const stageW = stageEl && stageEl.clientWidth > 200 ? stageEl.clientWidth : this.w;
+      const stageLeft = stageEl ? stageEl.offsetLeft : 0;
+      const cx = stageLeft + stageW * 0.5;
+      const orbR = Math.max(60, Math.min(stageW * 0.245, this.h * 0.19));
+      const cy = this.h * 0.445;
+      const pedestalY = cy + orbR * 1.32;
+      const boost = state.mode === "listening" || state.mode === "processing" ? 1 : 0;
+
+      this._drawEnergyRibbons(ctx, cx, cy, this.w, this.h, this.t, dt);
+      this._drawParticles(ctx, this.w, this.h, this.t, dt);
+      this._drawPedestal(ctx, cx, pedestalY, orbR, this.t, boost);
+      this._drawOrb(ctx, cx, cy, orbR, this.t, state.mode);
+      this._updateWaveform60FPS(this.t);
+    }
   }
 }
 
@@ -974,7 +803,6 @@ function openSettingsModal(tabId = null) {
   state.settingsOpen = true;
   if (tabId) switchSettingsTab(tabId);
   populateSettingsForm();
-  if (orbRenderer) orbRenderer._ensureLoop();
   const overlay = document.getElementById("settings-modal-overlay");
   if (overlay) {
     overlay.classList.add("open");
@@ -994,7 +822,6 @@ function closeSettingsModal() {
     overlay.classList.remove("open");
     overlay.setAttribute("aria-hidden", "true");
   }
-  if (orbRenderer) orbRenderer._ensureLoop();
 }
 
 const SETTINGS_TAB_TITLES = {
@@ -1035,9 +862,8 @@ function navigateTo(pageId) {
   const titles = PAGE_TITLES[state.lang] || PAGE_TITLES.vi;
   document.getElementById("breadcrumb-current").textContent = titles[pageId] || pageId;
 
-  if (orbRenderer) {
-    if (pageId === "dashboard") setTimeout(() => { orbRenderer.resize(); orbRenderer._ensureLoop(); }, 50);
-    else orbRenderer._ensureLoop();
+  if (pageId === "dashboard" && orbRenderer) {
+    setTimeout(() => orbRenderer.resize(), 50);
   } else if (pageId === "history") {
     refreshHistoryView();
   } else if (pageId === "apps") {
@@ -1088,17 +914,6 @@ window.eddiePlayTtsAudio = async function (payload) {
 
 window.eddieOnAudioLevel = function (level) {
   state.liveAudioLevel = Math.max(0, Math.min(1, Number(level) || 0));
-  const bars = document.querySelectorAll("#wave-left .wave-bar, #wave-right .wave-bar");
-  bars.forEach((bar) => {
-    const baseH = parseFloat(bar.dataset.baseH || "10");
-    if (state.mode === "listening") {
-      const jitter = 0.72 + Math.random() * 0.56;
-      const dynH = Math.max(3, Math.min(46, Math.round(baseH * (0.55 + state.liveAudioLevel * 1.95 * jitter))));
-      bar.style.height = `${dynH}px`;
-    } else {
-      bar.style.height = `${baseH}px`;
-    }
-  });
 };
 
 function updateMicTestButtonUI(running) {
@@ -1180,7 +995,6 @@ window.eddieOnStatus = function (payload) {
   if (payload.sys_text && sysState) {
     sysState.textContent = payload.sys_text;
   }
-  if (orbRenderer) orbRenderer._ensureLoop();
 };
 
 function applyThermalBadge(el, tempVal) {
@@ -1699,7 +1513,7 @@ function getEffectivePanels(cfg) {
 
 function getEffectiveLayout(cfg) {
   const raw = (cfg && cfg.dashboard_layout) || {};
-  const syncedW = Number(
+  const unifiedW = Number(
     raw.right_column_width ||
       raw.answer_width ||
       raw.system_width ||
@@ -1708,8 +1522,36 @@ function getEffectiveLayout(cfg) {
   return {
     ...DEFAULT_DASH_LAYOUT,
     ...raw,
-    right_column_width: Math.max(240, Math.min(660, syncedW)),
+    right_column_width: Math.max(240, Math.min(660, unifiedW)),
   };
+}
+
+function setSyncedRightColumnWidth(newWidthPx) {
+  const clamped = Math.max(240, Math.min(660, Math.round(Number(newWidthPx) || 360)));
+  if (!state.config.dashboard_layout) {
+    state.config.dashboard_layout = { ...DEFAULT_DASH_LAYOUT };
+  }
+  state.config.dashboard_layout.right_column_width = clamped;
+  state.config.dashboard_layout.answer_width = clamped;
+  state.config.dashboard_layout.system_width = clamped;
+  state.config.dashboard_layout.quick_actions_width = clamped;
+  state.config.dashboard_layout.recent_width = clamped;
+
+  const rightCol = document.getElementById("dash-right-column");
+  if (rightCol) {
+    rightCol.style.width = `${clamped}px`;
+  }
+  document.querySelectorAll("#dash-right-column .dash-panel").forEach((el) => {
+    el.style.width = "100%";
+  });
+
+  const colInp = document.getElementById("set-col-width");
+  const colBadge = document.getElementById("val-col-width");
+  if (colInp) colInp.value = String(clamped);
+  if (colBadge) colBadge.textContent = `${clamped} px`;
+
+  if (orbRenderer) orbRenderer.resize();
+  return clamped;
 }
 
 function renderQuickActionsCard(cfg) {
@@ -1759,14 +1601,14 @@ function applyDashboardPanelsAndLayout(cfg) {
     el.classList.toggle("hidden-panel", !isShown);
     if (isShown) {
       visibleCount += 1;
-      el.style.width = "100%";
       const h = Number(layout[heightKeys[k]] || DEFAULT_DASH_LAYOUT[heightKeys[k]]);
+      el.style.width = "100%";
       el.style.height = `${h}px`;
     }
   });
 
   const rightCol = document.getElementById("dash-right-column");
-  const colResizer = document.getElementById("col-resize-handle");
+  const colResizer = document.getElementById("right-col-resizer");
   const anyVisible = visibleCount > 0;
   if (rightCol) {
     rightCol.classList.toggle("hidden-panel", !anyVisible);
@@ -1780,13 +1622,14 @@ function applyDashboardPanelsAndLayout(cfg) {
 
   renderQuickActionsCard(cfg);
   if (orbRenderer) {
-    setTimeout(() => orbRenderer.resize(), 30);
+    setTimeout(() => orbRenderer.resize(), 20);
   }
 }
 
 function syncLayoutSlidersUI(layout) {
+  const unifiedW = Number(layout.right_column_width || DEFAULT_DASH_LAYOUT.right_column_width);
   const pairs = [
-    ["set-col-width", "val-col-width", layout.right_column_width],
+    ["set-col-width", "val-col-width", unifiedW],
     ["set-h-answer", "val-h-answer", layout.answer_height],
     ["set-h-system", "val-h-system", layout.system_height],
     ["set-h-quick", "val-h-quick", layout.quick_actions_height],
@@ -1801,42 +1644,35 @@ function syncLayoutSlidersUI(layout) {
 }
 
 function initDashboardDragResizers() {
-  const rightCol = document.getElementById("dash-right-column");
-  const bindSyncedWidthDrag = (handleEl) => {
-    if (!handleEl || !rightCol) return;
+  // 1. Synchronized HORIZONTAL drag resizer: kéo thanh phân cách HOẶC mép trái bất kỳ bảng nào
+  //    đều kéo đồng bộ chiều ngang toàn bộ cột bảng bên phải!
+  const attachSyncedHorizontalDrag = (handleEl) => {
+    if (!handleEl) return;
     handleEl.addEventListener("mousedown", (e) => {
       e.preventDefault();
+      const rightCol = document.getElementById("dash-right-column");
+      if (!rightCol) return;
+
       const startX = e.clientX;
       const startW = rightCol.getBoundingClientRect().width;
       handleEl.classList.add("dragging");
+      const mainResizer = document.getElementById("right-col-resizer");
+      if (mainResizer) mainResizer.classList.add("dragging");
       document.body.style.cursor = "ew-resize";
 
-      let resizeRaf = null;
       const onMove = (ev) => {
         const dx = startX - ev.clientX;
-        const maxW = Math.min(660, Math.floor(window.innerWidth * 0.52));
-        const newW = Math.max(240, Math.min(maxW, Math.round(startW + dx)));
-        rightCol.style.width = `${newW}px`;
-        if (!state.config.dashboard_layout) state.config.dashboard_layout = { ...DEFAULT_DASH_LAYOUT };
-        state.config.dashboard_layout.right_column_width = newW;
-        const badge = document.getElementById("val-col-width");
-        const slider = document.getElementById("set-col-width");
-        if (badge) badge.textContent = `${newW} px`;
-        if (slider) slider.value = String(newW);
-        if (!resizeRaf && orbRenderer) {
-          resizeRaf = requestAnimationFrame(() => {
-            resizeRaf = null;
-            orbRenderer.resize();
-          });
-        }
+        const maxAllowed = Math.min(660, Math.floor(window.innerWidth * 0.56));
+        const newW = Math.max(240, Math.min(maxAllowed, Math.round(startW + dx)));
+        setSyncedRightColumnWidth(newW);
       };
 
       const onUp = () => {
         window.removeEventListener("mousemove", onMove);
         window.removeEventListener("mouseup", onUp);
         handleEl.classList.remove("dragging");
+        if (mainResizer) mainResizer.classList.remove("dragging");
         document.body.style.cursor = "";
-        if (orbRenderer) orbRenderer.resize();
         if (api() && state.config.dashboard_layout) {
           api().save_dashboard_layout(state.config.dashboard_layout);
         }
@@ -1847,9 +1683,10 @@ function initDashboardDragResizers() {
     });
   };
 
-  bindSyncedWidthDrag(document.getElementById("col-resize-handle"));
-  document.querySelectorAll(".panel-resize-left").forEach((handle) => bindSyncedWidthDrag(handle));
+  attachSyncedHorizontalDrag(document.getElementById("right-col-resizer"));
+  document.querySelectorAll(".panel-resize-left").forEach(attachSyncedHorizontalDrag);
 
+  // 2. Independent VERTICAL height resize handles on the bottom edge of EACH panel (giữ nguyên)
   const heightSpec = {
     answer: { field: "answer_height", min: 130, max: 540 },
     system: { field: "system_height", min: 115, max: 320 },
@@ -2082,8 +1919,12 @@ function bindEvents() {
       const v = parseInt(inp.value, 10);
       if (badge) badge.textContent = `${v} px`;
       if (!state.config.dashboard_layout) state.config.dashboard_layout = { ...DEFAULT_DASH_LAYOUT };
-      state.config.dashboard_layout[field] = v;
-      applyDashboardPanelsAndLayout(state.config);
+      if (field === "right_column_width") {
+        setSyncedRightColumnWidth(v);
+      } else {
+        state.config.dashboard_layout[field] = v;
+        applyDashboardPanelsAndLayout(state.config);
+      }
     });
   });
 
@@ -2123,7 +1964,7 @@ function bindEvents() {
   );
   document.getElementById("btn-layout-wide").addEventListener("click", () =>
     applyPreset({
-      right_column_width: 450,
+      right_column_width: 460,
       answer_height: 300,
       system_height: 168,
       quick_actions_height: 145,
@@ -2353,13 +2194,20 @@ function bindEvents() {
         recent: document.getElementById("set-panel-recent").checked,
       },
       non_intrusive_background_actions: document.getElementById("set-non-intrusive") ? document.getElementById("set-non-intrusive").checked : true,
-      dashboard_layout: {
-        right_column_width: parseInt(document.getElementById("set-col-width").value, 10) || 360,
-        answer_height: parseInt(document.getElementById("set-h-answer").value, 10) || 235,
-        system_height: parseInt(document.getElementById("set-h-system").value, 10) || 148,
-        quick_actions_height: parseInt(document.getElementById("set-h-quick").value, 10) || 124,
-        recent_height: parseInt(document.getElementById("set-h-recent").value, 10) || 124,
-      },
+      dashboard_layout: (() => {
+        const colW = parseInt(document.getElementById("set-col-width").value, 10) || 360;
+        return {
+          right_column_width: colW,
+          answer_width: colW,
+          system_width: colW,
+          quick_actions_width: colW,
+          recent_width: colW,
+          answer_height: parseInt(document.getElementById("set-h-answer").value, 10) || 235,
+          system_height: parseInt(document.getElementById("set-h-system").value, 10) || 148,
+          quick_actions_height: parseInt(document.getElementById("set-h-quick").value, 10) || 124,
+          recent_height: parseInt(document.getElementById("set-h-recent").value, 10) || 124,
+        };
+      })(),
     };
     const res = await api().save_settings(payload);
     if (res && res.config) applyConfigToShell(res.config);
@@ -2483,7 +2331,7 @@ async function hydrateFromPython() {
   if (!api()) return;
   try {
     const boot = await api().get_initial_state();
-    state.version = boot.version || "26.12.18.17.01";
+    state.version = boot.version || "26.12.18.18.01";
     state.voices = boot.voices || [];
     state.audioDevices = boot.audio_devices || { inputs: [], outputs: [] };
     document.getElementById("titlebar-text").textContent = `EDDIE — v${state.version}`;

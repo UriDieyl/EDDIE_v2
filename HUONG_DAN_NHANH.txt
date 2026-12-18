@@ -1,20 +1,18 @@
-EDDIE v26.12.18.17.01 — VONG HOLOGRAPHIC 7 LOP SAT MAU, 60 FPS MUOT MA & TOI UU TAI NGUYEN
-========================================================================================
+EDDIE v26.12.18.18.01 — DONG BO CHIEU NGANG COT BANG, VONG HOLOGRAM CHUAN MAU & 60 FPS MUOT MA
+===============================================================================================
 
-DIEM MOI TRONG BAN 26.12.18.17.01:
-1. Vong tron hieu ung duoi chan AI Orb thiet ke sat hinh mau:
-   - 7 vong dong tam phoi canh 3D (tu loi trang-cyan -> xanh dien -> tim neon & hong magenta ben phai).
-   - 2 diem loe sang (cyan ben trai, hong-tim ben phai), 10 nut mach phat sang tren vong ngoai,
-     tia phoi canh + 60 vach HUD, tru chieu holographic 2 ben va hat tia sang bay len.
-   - 3 cung HUD xoay nguoc chieu muot ma & vong song sonar khi EDDIE dang nghe giong noi.
+CAC NANG CAP CHINH TRONG BAN 26.12.18.18.01:
+1. Dong bo chieu ngang toan bo bang thong tin ben phai:
+   - Keo thanh phan cach ben trai cot bang (hoac mep trai cua bat ky bang nao) se tu dong keo dong bo
+     chieu ngang cho TAT CA cac bang hien thi ben phai (Cau tra loi AI, Tong quan HT, Goi y nhanh, Lich su).
+   - Chieu cao doc cua tung bang van keo chinh doc lap nhu cu.
+   - Trong Cai dat -> Giao dien & Bang gom gon con 1 thanh truot chieu ngang dong bo + 4 thanh truot chieu cao rieng.
 
-2. Tat ca hoat anh giu on dinh 60 FPS khi cua so dang mo hien thi:
-   - Giu dung 60 FPS (khong bi ha xuong 18 FPS luc ranh, khong bi dung khi bam sang cua so khac
-     mien la cua so EDDIE van dang mo tren man hinh).
-   - Tu dong dung han 0% GPU/CPU khi thu nho, an xuong khay he thong, mo Cai dat hoac chuyen tab.
+2. Vong tron hieu ung Holographic duoi chan AI Orb sat hinh mau:
+   - 7 lop vong sang dong tam phoi canh phang (trai Cyan/Xanh dien -> phai Tim/Hong neon),
+     vong cung HUD phan doan quay nguoc chieu, loi phan chieu trang-cyan duoi day cau,
+     diem loe sang specular hai vai vong, 48 vach chia la ban HUD va 28 hat sang ve tinh.
 
-3. Tiep tuc day manh toi uu hoa dung luong & tai nguyen:
-   - Bake san toan bo lop phat sang (AI Orb + 7 vong chan) thanh sprite offscreen va cache san gradient
-     (0 lan goi shadowBlur / 0 cap phat gradient moi khung hinh o 60 FPS).
-   - Bien dich PyInstaller --optimize=2, loai bo plugin Pillow & stdlib khong dung, nen anh icon,
-     tinh chinh GC Python & thu gon Working Set RAM ca Python lan Edge WebView2.
+3. Giu toan bo hoat anh o muc 60 FPS khi cua so dang mo:
+   - Bo gioi han 30 FPS, dung delta-time (dt) chuan 60 FPS cho qua cau 3D, vong bệ, dai anh sang,
+     hat sang va thanh song am noi suy muot bang GPU transform (tu tam dung khi an xuong khay he thong).
