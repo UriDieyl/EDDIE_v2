@@ -1,18 +1,15 @@
-EDDIE v26.12.18.18.01 — DONG BO CHIEU NGANG COT BANG, VONG HOLOGRAM CHUAN MAU & 60 FPS MUOT MA
-===============================================================================================
+EDDIE v26.12.18.19.01 — KHAC PHUC AI ORB, 1 THANH KEO NGANG, TU KHOA GOI TEN & BAO VE API KEY
+=============================================================================================
 
-CAC NANG CAP CHINH TRONG BAN 26.12.18.18.01:
-1. Dong bo chieu ngang toan bo bang thong tin ben phai:
-   - Keo thanh phan cach ben trai cot bang (hoac mep trai cua bat ky bang nao) se tu dong keo dong bo
-     chieu ngang cho TAT CA cac bang hien thi ben phai (Cau tra loi AI, Tong quan HT, Goi y nhanh, Lich su).
-   - Chieu cao doc cua tung bang van keo chinh doc lap nhu cu.
-   - Trong Cai dat -> Giao dien & Bang gom gon con 1 thanh truot chieu ngang dong bo + 4 thanh truot chieu cao rieng.
-
-2. Vong tron hieu ung Holographic duoi chan AI Orb sat hinh mau:
-   - 7 lop vong sang dong tam phoi canh phang (trai Cyan/Xanh dien -> phai Tim/Hong neon),
-     vong cung HUD phan doan quay nguoc chieu, loi phan chieu trang-cyan duoi day cau,
-     diem loe sang specular hai vai vong, 48 vach chia la ban HUD va 28 hat sang ve tinh.
-
-3. Giu toan bo hoat anh o muc 60 FPS khi cua so dang mo:
-   - Bo gioi han 30 FPS, dung delta-time (dt) chuan 60 FPS cho qua cau 3D, vong bệ, dai anh sang,
-     hat sang va thanh song am noi suy muot bang GPU transform (tu tam dung khi an xuong khay he thong).
+CAC BAN SUA TRONG 26.12.18.19.01:
+1. Khoi phuc hoan toan qua cau 3D AI Orb & 7 lop vong sang Holographic (sua loi JS `of (-1, 1)` -> `of [-1, 1]`).
+2. Xoa bo 4 thanh keo phu trong tung bang, chi giu duy nhat 1 thanh keo doc dieu chinh chieu ngang
+   dong bo toan bo cot bang ben phai (chieu cao tung bang van keo rieng o mep day).
+3. Khoi phuc day du tu khoa goi ten mac dinh (eddie, eddy, edi, e di, hey eddie...) va tu dong phuc hoi
+   neu bi trong.
+4. Tich hop mac dinh toan bo 6 tinh nang uu tien phan mem, tuong tac cua so dang mo, chong nhay chuot,
+   quet lich su YouTube va nhin man hinh tu van vao loi phan mem (bo tab bat/tat thua trong Cai dat).
+5. Bao ve tuyet doi API Key & cau hinh sau khi cap nhat:
+   - Mo Cai dat luon doc truc tiep cau hinh moi nhat tu Python; khong cho luu de khi chua nap xong.
+   - Tu sao luu & tu khoi phuc API Key qua secrets_backup.json va thu muc cai dat cu neu bi trong.
+   - Them nut Hien/An ngay canh o Gemini API Key de kiem tra nhanh.

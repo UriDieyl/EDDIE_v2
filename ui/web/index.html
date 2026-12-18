@@ -26,7 +26,7 @@
             <polygon points="18,32.5 47,22 54,27.5 25,38" fill="#cffafe"/>
           </svg>
         </div>
-        <span id="titlebar-text">EDDIE AI — Desktop Dashboard v26.12.18.18.01</span>
+        <span id="titlebar-text">EDDIE AI — Desktop Dashboard v26.12.18.19.01</span>
       </div>
       <div class="window-controls">
         <button class="win-btn" id="btn-win-min" title="Thu nhỏ">&#8211;</button>
@@ -320,7 +320,6 @@
                 </div>
 
                 <div class="answer-sources" id="answer-sources"></div>
-                <div class="panel-resize-left" data-resize-width-panel="answer" title="Kéo trái / phải để chỉnh chiều ngang đồng bộ tất cả bảng bên phải"></div>
                 <div class="panel-resize-handle" data-resize-panel="answer" title="Kéo lên / xuống để chỉnh chiều cao bảng này"></div>
               </div>
 
@@ -371,7 +370,6 @@
                     <div class="hw-sub" id="hw-gpu-sub">Đồ họa</div>
                   </div>
                 </div>
-                <div class="panel-resize-left" data-resize-width-panel="system" title="Kéo trái / phải để chỉnh chiều ngang đồng bộ tất cả bảng bên phải"></div>
                 <div class="panel-resize-handle" data-resize-panel="system" title="Kéo lên / xuống để chỉnh chiều cao bảng này"></div>
               </div>
 
@@ -387,7 +385,6 @@
                   <button class="recent-preview-link" id="btn-open-tasks-from-quick">Tác vụ &#8594;</button>
                 </div>
                 <div class="quick-actions-grid scroll-area" id="quick-actions-grid"></div>
-                <div class="panel-resize-left" data-resize-width-panel="quick_actions" title="Kéo trái / phải để chỉnh chiều ngang đồng bộ tất cả bảng bên phải"></div>
                 <div class="panel-resize-handle" data-resize-panel="quick_actions" title="Kéo lên / xuống để chỉnh chiều cao bảng này"></div>
               </div>
 
@@ -405,7 +402,6 @@
                 <ul class="recent-preview-list scroll-area" id="recent-preview-list">
                   <li><span class="recent-dot"></span><span>Chưa có hoạt động nào</span></li>
                 </ul>
-                <div class="panel-resize-left" data-resize-width-panel="recent" title="Kéo trái / phải để chỉnh chiều ngang đồng bộ tất cả bảng bên phải"></div>
                 <div class="panel-resize-handle" data-resize-panel="recent" title="Kéo lên / xuống để chỉnh chiều cao bảng này"></div>
               </div>
             </aside>
@@ -568,13 +564,12 @@
           <button class="settings-cat-btn" data-settings-tab="hotkeys">Phím tắt & Gọi rảnh tay</button>
 
           <div class="settings-cat-group">Hệ thống & Trí tuệ AI</div>
-          <button class="settings-cat-btn" data-settings-tab="apps">Phần mềm & Tương tác</button>
           <button class="settings-cat-btn" data-settings-tab="ai">Bộ não AI & API</button>
           <button class="settings-cat-btn" data-settings-tab="update">Cập nhật GitHub</button>
 
           <div class="settings-cat-version">
             <div><strong style="color:#67e8f9;">EDDIE Assistant</strong></div>
-            <div id="settings-version-label">Phiên bản v26.12.18.18.01</div>
+            <div id="settings-version-label">Phiên bản v26.12.18.19.01</div>
           </div>
         </aside>
 
@@ -820,7 +815,7 @@
                 </div>
                 <div class="form-row">
                   <label>Từ khóa gọi tên (cách nhau bởi dấu phẩy)</label>
-                  <input class="form-input" id="set-wake-words" />
+                  <input class="form-input" id="set-wake-words" placeholder="eddie, eddy, edi, ê đi, ét đi, hey eddie..." />
                 </div>
                 <div class="grid-2">
                   <div class="form-row">
@@ -847,37 +842,6 @@
               </div>
             </div>
 
-            <!-- TAB 5: PHẦN MỀM & TƯƠNG TÁC -->
-            <div class="settings-pane" id="settings-pane-apps">
-              <div class="glass-card">
-                <div class="card-title"><span class="accent">Ưu tiên phần mềm & Bảo vệ thao tác người dùng</span></div>
-                <div class="toggle-row">
-                  <span>Ưu tiên mở phần mềm / shortcut đã cài sẵn trên máy (áp dụng mọi ứng dụng)</span>
-                  <label class="switch"><input type="checkbox" id="set-prefer-installed" /><span class="slider"></span></label>
-                </div>
-                <div class="toggle-row">
-                  <span>Ưu tiên tương tác trực tiếp trên phần mềm đang mở (mọi ứng dụng)</span>
-                  <label class="switch"><input type="checkbox" id="set-reuse-open" /><span class="slider"></span></label>
-                </div>
-                <div class="toggle-row">
-                  <span>Không làm nhảy con trỏ chuột & giữ nguyên phần mềm đang làm việc khi mở YouTube/web</span>
-                  <label class="switch"><input type="checkbox" id="set-non-intrusive" /><span class="slider"></span></label>
-                </div>
-                <div class="toggle-row">
-                  <span>Quét lịch sử xem & playlist YouTube tìm video hay bật nhất</span>
-                  <label class="switch"><input type="checkbox" id="set-yt-history" /><span class="slider"></span></label>
-                </div>
-                <div class="toggle-row">
-                  <span>Dự phòng: Mở YouTube trong cửa sổ app riêng nếu chưa cài phần mềm</span>
-                  <label class="switch"><input type="checkbox" id="set-yt-app-win" /><span class="slider"></span></label>
-                </div>
-                <div class="toggle-row">
-                  <span>Cho phép nhìn màn hình khi hỏi tư vấn Game (TFT) / phần mềm</span>
-                  <label class="switch"><input type="checkbox" id="set-screen-assist" /><span class="slider"></span></label>
-                </div>
-              </div>
-            </div>
-
             <!-- TAB 6: BỘ NÃO AI & API -->
             <div class="settings-pane" id="settings-pane-ai">
               <div class="glass-card">
@@ -894,7 +858,7 @@
                 </div>
                 <div class="form-row">
                   <label>Gemini API Key (Free tại aistudio.google.com)</label>
-                  <input class="form-input" id="set-gemini-key" type="password" />
+                  <div class="secret-input-wrap"><input class="form-input" id="set-gemini-key" type="password" placeholder="Dán Gemini API Key của bạn tại đây..." autocomplete="off" /><button type="button" class="secret-toggle-btn" data-toggle-secret="set-gemini-key">Hiện</button></div>
                 </div>
                 <div class="form-row">
                   <label>Model Gemini</label>
@@ -918,7 +882,7 @@
                 <div class="grid-2">
                   <div class="form-row">
                     <label>OpenAI API Key</label>
-                    <input class="form-input" id="set-openai-key" type="password" />
+                    <div class="secret-input-wrap"><input class="form-input" id="set-openai-key" type="password" placeholder="sk-..." autocomplete="off" /><button type="button" class="secret-toggle-btn" data-toggle-secret="set-openai-key">Hiện</button></div>
                   </div>
                   <div class="form-row">
                     <label>Model OpenAI</label>

@@ -1,6 +1,6 @@
-; Script đóng gói bộ cài đặt Windows cho EDDIE (26.12.18.18.01) — Inno Setup 6
+; Script đóng gói bộ cài đặt Windows cho EDDIE (26.12.18.19.01) — Inno Setup 6
 #ifndef AppVersion
-  #define AppVersion "26.12.18.18.01"
+  #define AppVersion "26.12.18.19.01"
 #endif
 
 [Setup]

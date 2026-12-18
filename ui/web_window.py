@@ -573,7 +573,7 @@ class EddieWebBridge:
             "version": APP_VERSION,
             "config": dict(self._config.data),
             "voices": AVAILABLE_TTS_VOICES,
-            "audio_devices": list_audio_devices(),
+            "audio_devices": {"inputs": [{"index": None, "name": "Mặc định hệ thống (Default)", "value": "", "is_default": True}], "outputs": [{"index": None, "name": "Mặc định hệ thống (Default)", "value": "", "is_default": True}]},
             "recent_history": self._history.get_recent(3),
             "metrics": snap,
             "welcome_messages": [
@@ -585,6 +585,10 @@ class EddieWebBridge:
                 }
             ],
         }
+
+    def get_config(self) -> Dict[str, Any]:
+        """Trả về bản sao cấu hình mới nhất để giao diện Cài đặt luôn đồng bộ 100%, không bị trống."""
+        return dict(self._config.data)
 
     def set_sidebar_collapsed(self, collapsed: bool) -> bool:
         self._config.set("sidebar_collapsed", bool(collapsed), auto_save=True)
@@ -779,7 +783,36 @@ class EddieWebBridge:
         return dict(self._config.data)
 
     def save_settings(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        if not isinstance(payload, dict):
+            return {"ok": False, "message": "Dữ liệu cài đặt không hợp lệ.", "config": dict(self._config.data)}
         startup_want = payload.pop("run_at_startup", None)
+
+        # Không bao giờ để trống từ khóa gọi tên
+        if "wake_words" in payload:
+            cleaned_wakes = [str(w).strip() for w in (payload.get("wake_words") or []) if str(w).strip()]
+            if not cleaned_wakes:
+                payload.pop("wake_words", None)
+            else:
+                payload["wake_words"] = cleaned_wakes
+
+        # Nếu người dùng không chủ động xóa mà payload gửi rỗng do lỗi form chưa nạp -> bảo vệ API key cũ
+        explicit_clear_gemini = bool(payload.pop("_explicit_clear_gemini_key", False))
+        explicit_clear_openai = bool(payload.pop("_explicit_clear_openai_key", False))
+        if (
+            "gemini_api_key" in payload
+            and not str(payload["gemini_api_key"] or "").strip()
+            and str(self._config.get("gemini_api_key", "") or "").strip()
+            and not explicit_clear_gemini
+        ):
+            payload.pop("gemini_api_key", None)
+        if (
+            "openai_api_key" in payload
+            and not str(payload["openai_api_key"] or "").strip()
+            and str(self._config.get("openai_api_key", "") or "").strip()
+            and not explicit_clear_openai
+        ):
+            payload.pop("openai_api_key", None)
+
         for k, v in payload.items():
             self._config.set(k, v, auto_save=False)
 

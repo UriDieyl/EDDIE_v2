@@ -813,35 +813,7 @@ html, body {
   max-width: 100%;
 }
 
-/* Independent Horizontal Width Resize Handle on Left Edge of EACH Panel */
-.panel-resize-left {
-  position: absolute;
-  left: 0;
-  top: 14px;
-  bottom: 14px;
-  width: 9px;
-  cursor: ew-resize;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 11;
-}
 
-.panel-resize-left::after {
-  content: "";
-  width: 3px;
-  height: 36px;
-  border-radius: 99px;
-  background: rgba(56, 189, 248, 0.28);
-  transition: all 0.16s ease;
-}
-
-.panel-resize-left:hover::after,
-.panel-resize-left.dragging::after {
-  height: 76px;
-  background: linear-gradient(180deg, #22d3ee, #a855f7);
-  box-shadow: 0 0 12px rgba(34, 211, 238, 0.85);
-}
 
 /* Bottom Vertical Resize Handle inside each Dashboard Panel */
 .panel-resize-handle {
@@ -2400,4 +2372,34 @@ html, body {
 .wave-bar {
   transform-origin: center center;
   transition: none !important;
+}
+
+.secret-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.secret-input-wrap .form-input {
+  flex: 1;
+}
+
+.secret-toggle-btn {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  background: rgba(12, 22, 54, 0.88);
+  color: #93c5fd;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.secret-toggle-btn:hover {
+  border-color: #22d3ee;
+  color: #ffffff;
 }

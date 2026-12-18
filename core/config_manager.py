@@ -201,15 +201,118 @@ def get_resource_path(relative_path: str) -> Path:
     return app_dir / relative_path
 
 
+ALWAYS_ON_CORE_FEATURES = (
+    "prefer_installed_apps",
+    "youtube_prefer_installed_app",
+    "reuse_open_app_windows",
+    "non_intrusive_background_actions",
+    "allow_browser_history_scan",
+    "youtube_open_in_app_window",
+    "allow_screen_analysis",
+)
+
+PROTECTED_PERSIST_KEYS = (
+    "gemini_api_key",
+    "openai_api_key",
+    "github_repo",
+)
+
+
+def _atomic_write_json(path: Path, data: Dict[str, Any]) -> None:
+    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    tmp_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp_path.replace(path)
+
+
 class ConfigManager:
     def __init__(self) -> None:
         self.data_dir = get_user_data_dir()
         self.config_path = self.data_dir / "config.json"
+        self.secrets_backup_path = self.data_dir / "secrets_backup.json"
         self.data: Dict[str, Any] = copy.deepcopy(DEFAULT_CONFIG)
         self.load()
 
+    def _find_legacy_config_candidates(self) -> list[Path]:
+        """Tìm config.json ở các thư mục cài đặt cũ (vd %LOCALAPPDATA%\Programs\EDDIEAssistant) để khôi phục API key nếu cần."""
+        cands: list[Path] = []
+        if os.name == "nt":
+            appdata = os.environ.get("APPDATA")
+            localapp = os.environ.get("LOCALAPPDATA")
+            if appdata:
+                cands.append(Path(appdata) / "EDDIEAssistant" / "config.json")
+            if localapp:
+                cands.append(Path(localapp) / "Programs" / "EDDIEAssistant" / "config.json")
+                cands.append(Path(localapp) / "Programs" / "EDDIE" / "config.json")
+        return [p for p in cands if p.exists() and p.resolve() != self.config_path.resolve()]
+
+    def _load_secrets_backup(self) -> Dict[str, str]:
+        if not self.secrets_backup_path.exists():
+            return {}
+        try:
+            raw = json.loads(self.secrets_backup_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                return {k: str(v).strip() for k, v in raw.items() if isinstance(v, str) and v.strip()}
+        except (OSError, json.JSONDecodeError):
+            pass
+        return {}
+
+    def _save_secrets_backup(self) -> None:
+        existing = self._load_secrets_backup()
+        changed = False
+        for k in PROTECTED_PERSIST_KEYS:
+            val = str(self.data.get(k, "") or "").strip()
+            if val and existing.get(k) != val:
+                existing[k] = val
+                changed = True
+        if changed and existing:
+            try:
+                _atomic_write_json(self.secrets_backup_path, existing)
+            except OSError:
+                pass
+
+    def _enforce_builtin_invariants(self, merged: Dict[str, Any]) -> bool:
+        """Đảm bảo các tính năng cốt lõi luôn bật mặc định và từ khóa gọi tên không bao giờ bị rỗng."""
+        dirty = False
+
+        # 1. Tích hợp mặc định 6 tính năng ưu tiên phần mềm, tương tác cửa sổ & bảo vệ thao tác
+        for feat_key in ALWAYS_ON_CORE_FEATURES:
+            if merged.get(feat_key) is not True:
+                merged[feat_key] = True
+                dirty = True
+
+        # 2. Nếu từ khóa gọi tên bị rỗng (do lỗi trước đó) -> khôi phục ngay bộ từ khóa chuẩn EDDIE
+        wakes = merged.get("wake_words")
+        if not isinstance(wakes, list) or not [str(w).strip() for w in wakes if str(w).strip()]:
+            merged["wake_words"] = list(DEFAULT_CONFIG["wake_words"])
+            dirty = True
+
+        # 3. Khôi phục API key / GitHub repo nếu bị trống nhưng có trong secrets_backup.json hoặc config.json cũ
+        backup = self._load_secrets_backup()
+        for sec_key in PROTECTED_PERSIST_KEYS:
+            cur_val = str(merged.get(sec_key, "") or "").strip()
+            if not cur_val and backup.get(sec_key):
+                merged[sec_key] = backup[sec_key]
+                dirty = True
+
+        if any(not str(merged.get(k, "") or "").strip() for k in PROTECTED_PERSIST_KEYS):
+            for legacy_path in self._find_legacy_config_candidates():
+                try:
+                    leg = json.loads(legacy_path.read_text(encoding="utf-8"))
+                    if isinstance(leg, dict):
+                        for sec_key in PROTECTED_PERSIST_KEYS:
+                            if not str(merged.get(sec_key, "") or "").strip():
+                                leg_val = str(leg.get(sec_key, "") or "").strip()
+                                if leg_val:
+                                    merged[sec_key] = leg_val
+                                    dirty = True
+                except Exception:
+                    continue
+
+        return dirty
+
     def load(self) -> Dict[str, Any]:
         if not self.config_path.exists():
+            self._enforce_builtin_invariants(self.data)
             self.save()
             return self.data
 
@@ -226,20 +329,27 @@ class ConfigManager:
                     merged["gemini_model"] = "gemini-3.5-flash-lite"
                 if merged.get("ai_provider") == "hybrid_offline":
                     merged["ai_provider"] = "auto_smart"
-                if "prefer_installed_apps" not in raw and "youtube_prefer_installed_app" in raw:
-                    merged["prefer_installed_apps"] = bool(raw["youtube_prefer_installed_app"])
+                repaired = self._enforce_builtin_invariants(merged)
                 self.data = merged
+                if repaired:
+                    self.save()
+                else:
+                    self._save_secrets_backup()
         except (OSError, json.JSONDecodeError) as exc:
             print(f"[Cảnh báo] Không đọc được config.json ({exc}). Dùng cấu hình mặc định.")
             self.data = copy.deepcopy(DEFAULT_CONFIG)
+            self._enforce_builtin_invariants(self.data)
         return self.data
 
     def save(self) -> None:
+        for feat_key in ALWAYS_ON_CORE_FEATURES:
+            self.data[feat_key] = True
+        wakes = self.data.get("wake_words")
+        if not isinstance(wakes, list) or not [str(w).strip() for w in wakes if str(w).strip()]:
+            self.data["wake_words"] = list(DEFAULT_CONFIG["wake_words"])
         try:
-            self.config_path.write_text(
-                json.dumps(self.data, indent=2, ensure_ascii=False),
-                encoding="utf-8",
-            )
+            _atomic_write_json(self.config_path, self.data)
+            self._save_secrets_backup()
         except OSError as exc:
             raise RuntimeError(
                 f"Không thể lưu file cấu hình tại '{self.config_path}'. "
@@ -247,9 +357,13 @@ class ConfigManager:
             ) from exc
 
     def get(self, key: str, default: Any = None) -> Any:
+        if key in ALWAYS_ON_CORE_FEATURES:
+            return True
         return self.data.get(key, default)
 
     def set(self, key: str, value: Any, auto_save: bool = True) -> None:
+        if key in ALWAYS_ON_CORE_FEATURES:
+            value = True
         self.data[key] = value
         if auto_save:
             self.save()

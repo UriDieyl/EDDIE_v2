@@ -4,7 +4,7 @@
  */
 
 const state = {
-  version: "26.12.18.18.01",
+  version: "26.12.18.19.01",
   lang: "vi",
   activePage: "dashboard",
   sidebarCollapsed: false,
@@ -19,11 +19,17 @@ const state = {
   activeSettingsTab: "profile",
   micTesting: false,
   liveAudioLevel: 0,
+  hydrated: false,
+  audioDevicesLoaded: false,
+  userTouchedGeminiKey: false,
+  userTouchedOpenAIKey: false,
   history: [],
   chatMessages: [],
   openWindows: [],
   installedApps: [],
 };
+
+const DEFAULT_WAKE_WORDS = ["eddie", "eddy", "edi", "edie", "addy", "eddi", "ê đi", "ét đi", "e đi", "ế đi", "ít đi", "y đi", "ây đi", "hey eddie", "hey eddy", "hey trợ lý"];
 
 const PAGE_TITLES = {
   vi: {
@@ -245,7 +251,7 @@ class HolographicOrbRenderer {
     ctx.save();
 
     // 1. Vách ánh sáng holographic mờ dựng đứng nhẹ ở 2 mép ngoài bệ (chi tiết mảnh như ảnh mẫu)
-    for (const side of (-1, 1)) {
+    for (const side of [-1, 1]) {
       const px = cx + side * baseR * 1.62;
       const beamH = baseR * 1.25;
       const beam = ctx.createLinearGradient(px, py, px, py - beamH);
@@ -745,11 +751,11 @@ class HolographicOrbRenderer {
       const pedestalY = cy + orbR * 1.32;
       const boost = state.mode === "listening" || state.mode === "processing" ? 1 : 0;
 
-      this._drawEnergyRibbons(ctx, cx, cy, this.w, this.h, this.t, dt);
-      this._drawParticles(ctx, this.w, this.h, this.t, dt);
-      this._drawPedestal(ctx, cx, pedestalY, orbR, this.t, boost);
-      this._drawOrb(ctx, cx, cy, orbR, this.t, state.mode);
-      this._updateWaveform60FPS(this.t);
+      try { this._drawEnergyRibbons(ctx, cx, cy, this.w, this.h, this.t, dt); } catch (e) {}
+      try { this._drawParticles(ctx, this.w, this.h, this.t, dt); } catch (e) {}
+      try { this._drawPedestal(ctx, cx, pedestalY, orbR, this.t, boost); } catch (e) {}
+      try { this._drawOrb(ctx, cx, cy, orbR, this.t, state.mode); } catch (e) {}
+      try { this._updateWaveform60FPS(this.t); } catch (e) {}
     }
   }
 }
@@ -799,14 +805,44 @@ function setSidebarCollapsed(collapsed, persist = true) {
   setTimeout(() => orbRenderer && orbRenderer.resize(), 300);
 }
 
-function openSettingsModal(tabId = null) {
+async function openSettingsModal(tabId = null) {
   state.settingsOpen = true;
+  state.userTouchedGeminiKey = false;
+  state.userTouchedOpenAIKey = false;
   if (tabId) switchSettingsTab(tabId);
+
+  if (api() && typeof api().get_config === "function") {
+    try {
+      const freshCfg = await api().get_config();
+      if (freshCfg && typeof freshCfg === "object") {
+        state.config = freshCfg;
+        state.hydrated = true;
+      }
+    } catch (err) {
+      console.warn("Could not refresh config before opening settings:", err);
+    }
+  }
+
   populateSettingsForm();
   const overlay = document.getElementById("settings-modal-overlay");
   if (overlay) {
     overlay.classList.add("open");
     overlay.setAttribute("aria-hidden", "false");
+  }
+
+  // Nạp danh sách thiết bị âm thanh ở nền để mở Cài đặt tức thì không bị khựng
+  if (!state.audioDevicesLoaded && api() && typeof api().get_audio_devices === "function") {
+    api().get_audio_devices().then((devs) => {
+      if (devs) {
+        state.audioDevices = devs;
+        state.audioDevicesLoaded = true;
+        populateAudioDeviceSelects(
+          state.audioDevices,
+          (state.config && state.config.audio_input_device) || "",
+          (state.config && state.config.audio_output_device) || ""
+        );
+      }
+    }).catch(() => {});
   }
 }
 
@@ -829,7 +865,6 @@ const SETTINGS_TAB_TITLES = {
   appearance: "Giao diện & Bảng hiển thị",
   voice: "Đàm thoại, Micro & Thiết bị âm thanh",
   hotkeys: "Phím tắt & Gọi rảnh tay",
-  apps: "Phần mềm & Tương tác toàn hệ thống",
   ai: "Bộ não AI & Tiết kiệm API",
   update: "Cập nhật trực tiếp từ GitHub",
 };
@@ -1684,7 +1719,6 @@ function initDashboardDragResizers() {
   };
 
   attachSyncedHorizontalDrag(document.getElementById("right-col-resizer"));
-  document.querySelectorAll(".panel-resize-left").forEach(attachSyncedHorizontalDrag);
 
   // 2. Independent VERTICAL height resize handles on the bottom edge of EACH panel (giữ nguyên)
   const heightSpec = {
@@ -1748,15 +1782,8 @@ function populateSettingsForm() {
   document.getElementById("set-tts-rate").value = c.tts_rate || "+15%";
   document.getElementById("set-tts-enabled").checked = Boolean(c.tts_enabled);
   document.getElementById("set-instant-ack").checked = Boolean(c.tts_instant_ack);
-  document.getElementById("set-prefer-installed").checked = Boolean(c.prefer_installed_apps !== undefined ? c.prefer_installed_apps : c.youtube_prefer_installed_app);
   document.getElementById("set-mic-sens").value = c.mic_sensitivity || "high";
   document.getElementById("set-mic-agc").checked = Boolean(c.mic_auto_gain !== undefined ? c.mic_auto_gain : true);
-  document.getElementById("set-reuse-open").checked = Boolean(c.reuse_open_app_windows);
-  const niEl = document.getElementById("set-non-intrusive");
-  if (niEl) niEl.checked = Boolean(c.non_intrusive_background_actions !== undefined ? c.non_intrusive_background_actions : true);
-  document.getElementById("set-yt-history").checked = Boolean(c.allow_browser_history_scan);
-  document.getElementById("set-yt-app-win").checked = Boolean(c.youtube_open_in_app_window);
-  document.getElementById("set-screen-assist").checked = Boolean(c.allow_screen_analysis);
   document.getElementById("set-wake-enabled").checked = Boolean(c.wake_word_enabled);
   document.getElementById("set-silent-bg").checked = Boolean(c.wake_silent_background);
   document.getElementById("set-startup").checked = Boolean(c.run_at_startup);
@@ -1767,10 +1794,11 @@ function populateSettingsForm() {
   document.getElementById("set-ollama-model").value = c.ollama_model || "qwen2.5:7b";
   document.getElementById("set-openai-key").value = c.openai_api_key || "";
   document.getElementById("set-openai-model").value = c.openai_model || "gpt-4o-mini";
-  document.getElementById("set-wake-words").value = (c.wake_words || []).join(", ");
+  const wakeList = Array.isArray(c.wake_words) && c.wake_words.length > 0 ? c.wake_words : DEFAULT_WAKE_WORDS;
+  document.getElementById("set-wake-words").value = wakeList.join(", ");
   document.getElementById("set-voice-hk").value = c.voice_hotkey || "ctrl+alt+space";
   document.getElementById("set-toggle-hk").value = c.toggle_hotkey || "ctrl+alt+e";
-  document.getElementById("set-pause-sec").value = String(c.speech_pause_threshold || 1.3);
+  document.getElementById("set-pause-sec").value = String(c.speech_pause_threshold || 0.85);
   document.getElementById("set-github-repo").value = c.github_repo || "";
   document.getElementById("set-auto-update").checked = Boolean(c.auto_check_update);
 
@@ -2146,6 +2174,14 @@ function bindEvents() {
 
   document.getElementById("btn-save-settings").addEventListener("click", async () => {
     if (!api()) return;
+    if (!state.hydrated) {
+      const fb = document.getElementById("settings-feedback");
+      if (fb) fb.textContent = "Đang nạp cấu hình, vui lòng thử lại sau 1 giây...";
+      return;
+    }
+    const rawWakes = document.getElementById("set-wake-words").value.split(",").map((w) => w.trim()).filter(Boolean);
+    const geminiVal = document.getElementById("set-gemini-key").value.trim();
+    const openaiVal = document.getElementById("set-openai-key").value.trim();
     const payload = {
       user_name: document.getElementById("set-user-name").value.trim() || "Huy Hà",
       user_plan: document.getElementById("set-user-plan").value.trim() || "Premium",
@@ -2156,8 +2192,6 @@ function bindEvents() {
       tts_rate: document.getElementById("set-tts-rate").value,
       tts_enabled: document.getElementById("set-tts-enabled").checked,
       tts_instant_ack: document.getElementById("set-instant-ack").checked,
-      prefer_installed_apps: document.getElementById("set-prefer-installed").checked,
-      youtube_prefer_installed_app: document.getElementById("set-prefer-installed").checked,
       mic_sensitivity: document.getElementById("set-mic-sens").value,
       mic_auto_gain: document.getElementById("set-mic-agc").checked,
       mic_gain_percent: parseInt(document.getElementById("set-mic-gain").value, 10) || 180,
@@ -2167,24 +2201,22 @@ function bindEvents() {
       audio_output_device: document.getElementById("set-audio-output").value,
       sound_chime_enabled: document.getElementById("set-sound-chime").checked,
       wake_activation_mode: document.getElementById("set-wake-mode").value,
-      reuse_open_app_windows: document.getElementById("set-reuse-open").checked,
-      allow_browser_history_scan: document.getElementById("set-yt-history").checked,
-      youtube_open_in_app_window: document.getElementById("set-yt-app-win").checked,
-      allow_screen_analysis: document.getElementById("set-screen-assist").checked,
       wake_word_enabled: document.getElementById("set-wake-enabled").checked,
       wake_silent_background: document.getElementById("set-silent-bg").checked,
       run_at_startup: document.getElementById("set-startup").checked,
       ai_provider: document.getElementById("set-ai-provider").value,
-      gemini_api_key: document.getElementById("set-gemini-key").value.trim(),
+      gemini_api_key: geminiVal,
+      _explicit_clear_gemini_key: Boolean(state.userTouchedGeminiKey && !geminiVal),
       gemini_model: document.getElementById("set-gemini-model").value,
       ollama_url: document.getElementById("set-ollama-url").value.trim(),
       ollama_model: document.getElementById("set-ollama-model").value.trim(),
-      openai_api_key: document.getElementById("set-openai-key").value.trim(),
+      openai_api_key: openaiVal,
+      _explicit_clear_openai_key: Boolean(state.userTouchedOpenAIKey && !openaiVal),
       openai_model: document.getElementById("set-openai-model").value.trim(),
-      wake_words: document.getElementById("set-wake-words").value.split(",").map((w) => w.trim()).filter(Boolean),
+      wake_words: rawWakes.length > 0 ? rawWakes : DEFAULT_WAKE_WORDS,
       voice_hotkey: document.getElementById("set-voice-hk").value.trim() || "ctrl+alt+space",
       toggle_hotkey: document.getElementById("set-toggle-hk").value.trim() || "ctrl+alt+e",
-      speech_pause_threshold: parseFloat(document.getElementById("set-pause-sec").value) || 1.3,
+      speech_pause_threshold: parseFloat(document.getElementById("set-pause-sec").value) || 0.85,
       github_repo: document.getElementById("set-github-repo").value.trim(),
       auto_check_update: document.getElementById("set-auto-update").checked,
       dashboard_panels: {
@@ -2193,7 +2225,6 @@ function bindEvents() {
         quick_actions: document.getElementById("set-panel-quick").checked,
         recent: document.getElementById("set-panel-recent").checked,
       },
-      non_intrusive_background_actions: document.getElementById("set-non-intrusive") ? document.getElementById("set-non-intrusive").checked : true,
       dashboard_layout: (() => {
         const colW = parseInt(document.getElementById("set-col-width").value, 10) || 360;
         return {
@@ -2222,6 +2253,21 @@ function bindEvents() {
     fb.textContent = "Đang kiểm tra bản cập nhật mới từ GitHub...";
     const res = await api().check_updates(true);
     fb.textContent = (res && res.message) || "Hoàn tất kiểm tra.";
+  });
+
+  // Track intentional edits on API key inputs + Show/Hide key toggle
+  const gemInp = document.getElementById("set-gemini-key");
+  if (gemInp) gemInp.addEventListener("input", () => { state.userTouchedGeminiKey = true; });
+  const oaiInp = document.getElementById("set-openai-key");
+  if (oaiInp) oaiInp.addEventListener("input", () => { state.userTouchedOpenAIKey = true; });
+  document.querySelectorAll("[data-toggle-secret]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = document.getElementById(btn.dataset.toggleSecret);
+      if (!target) return;
+      const show = target.type === "password";
+      target.type = show ? "text" : "password";
+      btn.textContent = show ? "Ẩn" : "Hiện";
+    });
   });
 
   // Discord-style Settings Modal category switching & close controls
@@ -2331,10 +2377,11 @@ async function hydrateFromPython() {
   if (!api()) return;
   try {
     const boot = await api().get_initial_state();
-    state.version = boot.version || "26.12.18.18.01";
+    state.version = boot.version || "26.12.18.19.01";
     state.voices = boot.voices || [];
     state.audioDevices = boot.audio_devices || { inputs: [], outputs: [] };
     document.getElementById("titlebar-text").textContent = `EDDIE — v${state.version}`;
+    state.hydrated = true;
     applyConfigToShell(boot.config || {});
     setSidebarCollapsed(Boolean((boot.config || {}).sidebar_collapsed), false);
     renderRecentPreview(boot.recent_history || []);
