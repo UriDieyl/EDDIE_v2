@@ -1,21 +1,38 @@
 """Điều khiển và tương tác trực tiếp với cửa sổ phần mềm đang mở trên Windows (Win32 API).
-Tối ưu bản 26.12.17.22.01:
-- Lazy-import pyautogui & pyperclip giúp tiết kiệm RAM khi khởi động.
-- Bảo vệ con trỏ chuột (lưu & khôi phục vị trí chuột) và LOẠI BỎ hoàn toàn thao tác nhảy chuột sang YouTube.
-- Hỗ trợ đóng gọn cửa sổ YouTube độc lập cũ bằng WM_CLOSE (không cướp chuột, không cướp phím).
+Cập nhật v26.12.18.23.01:
+- Giữ nguyên vị trí, kích thước và màn hình hiện tại (vd màn hình 2) khi thao tác hoặc mở lại cửa sổ.
+- Chỉ gọi SW_RESTORE khi cửa sổ thực sự đang thu nhỏ (IsIconic), không làm mất trạng thái Maximize.
+- Hỗ trợ AllowSetForegroundWindow(-1) & HWND_NOTOPMOST để cửa sổ phần mềm mới mở hiển thị lên trên EDDIE.
+- Bảo vệ con trỏ chuột (GetCursorPos / SetCursorPos) và lazy-import pyautogui & pyperclip để giảm RAM.
 """
 
 import ctypes
 from ctypes import wintypes
 import os
+import threading
 import time
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import psutil
 
-SW_RESTORE = 9
+SW_SHOWNORMAL = 1
+SW_SHOWMINIMIZED = 2
+SW_SHOWMAXIMIZED = 3
+SW_SHOWNOACTIVATE = 4
 SW_SHOW = 5
+SW_MINIMIZE = 6
+SW_RESTORE = 9
+
 WM_CLOSE = 0x0010
+HWND_NOTOPMOST = -2
+HWND_TOP = 0
+SWP_NOSIZE = 0x0001
+SWP_NOMOVE = 0x0002
+SWP_NOZORDER = 0x0004
+SWP_NOACTIVATE = 0x0010
+SWP_SHOWWINDOW = 0x0040
+MONITOR_DEFAULTTONEAREST = 2
+ASFW_ANY = -1
 
 BROWSER_TITLE_MARKERS = (
     "microsoft edge",
@@ -59,6 +76,26 @@ class POINT(ctypes.Structure):
     _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
 
 
+class WINDOWPLACEMENT(ctypes.Structure):
+    _fields_ = [
+        ("length", wintypes.UINT),
+        ("flags", wintypes.UINT),
+        ("showCmd", wintypes.UINT),
+        ("ptMinPosition", POINT),
+        ("ptMaxPosition", POINT),
+        ("rcNormalPosition", RECT),
+    ]
+
+
+class MONITORINFO(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("rcMonitor", RECT),
+        ("rcWork", RECT),
+        ("dwFlags", wintypes.DWORD),
+    ]
+
+
 def _get_pyautogui():
     import pyautogui
     pyautogui.FAILSAFE = True
@@ -100,7 +137,151 @@ def get_foreground_hwnd() -> int:
         return 0
 
 
+def allow_foreground_for_children() -> None:
+    """Cấp quyền chuyển tiêu điểm lên trên cùng cho tiến trình con vừa khởi chạy (như mở bằng chuột/phím)."""
+    if os.name != "nt":
+        return
+    try:
+        ctypes.windll.user32.AllowSetForegroundWindow(ASFW_ANY)
+    except Exception:
+        pass
+
+
+def ensure_not_topmost(hwnd: int) -> None:
+    """Đảm bảo cửa sổ EDDIE không ở trạng thái TopMost che khuất cửa sổ phần mềm mới mở."""
+    if os.name != "nt" or not hwnd:
+        return
+    try:
+        ctypes.windll.user32.SetWindowPos(
+            int(hwnd),
+            HWND_NOTOPMOST,
+            0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+    except Exception:
+        pass
+
+
+def get_monitor_info_for_hwnd(hwnd: int) -> Optional[Dict[str, Any]]:
+    """Trả về thông tin vùng hiển thị (rcMonitor, rcWork) và handle của đúng màn hình chứa cửa sổ hwnd."""
+    if os.name != "nt" or not hwnd:
+        return None
+    try:
+        user32 = ctypes.windll.user32
+        hmon = user32.MonitorFromWindow(int(hwnd), MONITOR_DEFAULTTONEAREST)
+        if not hmon:
+            return None
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        if not user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+            return None
+        w = mi.rcWork
+        m = mi.rcMonitor
+        return {
+            "hmonitor": int(hmon),
+            "work": (int(w.left), int(w.top), int(w.right - w.left), int(w.bottom - w.top)),
+            "work_rect": (int(w.left), int(w.top), int(w.right), int(w.bottom)),
+            "monitor_rect": (int(m.left), int(m.top), int(m.right), int(m.bottom)),
+        }
+    except Exception:
+        return None
+
+
+def rect_center_in_rect(inner: Tuple[int, int, int, int], outer: Tuple[int, int, int, int]) -> bool:
+    """Kiểm tra tâm hình chữ nhật inner (left, top, right, bottom) có nằm trong outer hay không."""
+    cx = (inner[0] + inner[2]) / 2.0
+    cy = (inner[1] + inner[3]) / 2.0
+    return outer[0] <= cx <= outer[2] and outer[1] <= cy <= outer[3]
+
+
+def get_window_placement_info(hwnd: int) -> Optional[Dict[str, Any]]:
+    """Lưu lại toàn bộ trạng thái cửa sổ (màn hình, phóng to/thu nhỏ, tọa độ bình thường & hiện tại)."""
+    if os.name != "nt" or not hwnd:
+        return None
+    try:
+        user32 = ctypes.windll.user32
+        if not user32.IsWindow(int(hwnd)):
+            return None
+        wp = WINDOWPLACEMENT()
+        wp.length = ctypes.sizeof(WINDOWPLACEMENT)
+        has_wp = bool(user32.GetWindowPlacement(int(hwnd), ctypes.byref(wp)))
+
+        rect = RECT()
+        user32.GetWindowRect(int(hwnd), ctypes.byref(rect))
+        vis_rect = (int(rect.left), int(rect.top), int(rect.right), int(rect.bottom))
+        is_min = bool(user32.IsIconic(int(hwnd)))
+        is_max = bool(user32.IsZoomed(int(hwnd)))
+
+        mon = get_monitor_info_for_hwnd(int(hwnd))
+        nr = wp.rcNormalPosition if has_wp else rect
+        normal_rect = (int(nr.left), int(nr.top), int(nr.right), int(nr.bottom))
+
+        target_rect = normal_rect if is_min else vis_rect
+        x, y = target_rect[0], target_rect[1]
+        w = max(320, target_rect[2] - target_rect[0])
+        h = max(240, target_rect[3] - target_rect[1])
+
+        return {
+            "hwnd": int(hwnd),
+            "show_cmd": int(wp.showCmd) if has_wp else (SW_SHOWMAXIMIZED if is_max else SW_SHOWNORMAL),
+            "normal_rect": normal_rect,
+            "visible_rect": vis_rect,
+            "x": x,
+            "y": y,
+            "w": w,
+            "h": h,
+            "is_minimized": is_min,
+            "is_maximized": is_max,
+            "monitor": mon,
+        }
+    except Exception:
+        return None
+
+
+def apply_window_placement_info(hwnd: int, info: Optional[Dict[str, Any]], activate: bool = False) -> bool:
+    """Khôi phục chính xác màn hình, tọa độ, kích thước và trạng thái phóng to/thường của cửa sổ."""
+    if os.name != "nt" or not hwnd or not info:
+        return False
+    try:
+        user32 = ctypes.windll.user32
+        h = int(hwnd)
+        if not user32.IsWindow(h):
+            return False
+
+        is_max = bool(info.get("is_maximized", False))
+        mon = info.get("monitor")
+        swp_flags = SWP_NOZORDER | (0 if activate else SWP_NOACTIVATE) | SWP_SHOWWINDOW
+
+        if is_max and mon and mon.get("work"):
+            wx, wy, ww, wh = mon["work"]
+            # Đưa khung cửa sổ sang đúng tọa độ màn hình đích trước khi phóng to để tránh nhảy về màn hình 1
+            if user32.IsZoomed(h) or user32.IsIconic(h):
+                user32.ShowWindow(h, SW_SHOWNORMAL if activate else SW_SHOWNOACTIVATE)
+            user32.SetWindowPos(h, HWND_TOP, int(wx), int(wy), int(ww), int(wh), swp_flags)
+            user32.ShowWindow(h, SW_SHOWMAXIMIZED)
+            if not activate:
+                # Re-sync bounds without stealing focus
+                user32.SetWindowPos(h, HWND_TOP, int(wx), int(wy), int(ww), int(wh), swp_flags)
+        else:
+            x = int(info.get("x", 80))
+            y = int(info.get("y", 80))
+            w = max(320, int(info.get("w", 1100)))
+            h_px = max(240, int(info.get("h", 700)))
+            if user32.IsZoomed(h) or user32.IsIconic(h):
+                user32.ShowWindow(h, SW_RESTORE if activate else SW_SHOWNOACTIVATE)
+            user32.SetWindowPos(h, HWND_TOP, x, y, w, h_px, swp_flags)
+
+        if activate:
+            user32.BringWindowToTop(h)
+            user32.SetForegroundWindow(h)
+        return True
+    except Exception:
+        return False
+
+
 class WindowController:
+    """Tìm, quản lý và thao tác trực tiếp trên cửa sổ đang mở mà không nhảy màn hình hay mất vị trí chuột."""
+
     def __init__(self) -> None:
         self._own_pid = os.getpid()
 
@@ -156,7 +337,7 @@ class WindowController:
             pass
         return results
 
-    def find_window(self, query: str) -> Optional[Dict[str, object]]:
+    def find_window(self, query: str, exclude_hwnd: int = 0) -> Optional[Dict[str, object]]:
         q = query.strip().lower()
         if not q:
             return None
@@ -185,6 +366,8 @@ class WindowController:
         browser_matches: List[Dict[str, object]] = []
 
         for win in windows:
+            if exclude_hwnd and int(win.get("hwnd", 0)) == int(exclude_hwnd):
+                continue
             title_low = str(win.get("title", "")).lower()
             proc_low = str(win.get("process", "")).lower()
             if any(kw in title_low or kw in proc_low for kw in keywords):
@@ -205,6 +388,12 @@ class WindowController:
         low = (title or "").lower()
         return any(m in low for m in BROWSER_TITLE_MARKERS)
 
+    def get_window_placement_info(self, hwnd: int) -> Optional[Dict[str, Any]]:
+        return get_window_placement_info(hwnd)
+
+    def apply_window_placement_info(self, hwnd: int, info: Optional[Dict[str, Any]], activate: bool = False) -> bool:
+        return apply_window_placement_info(hwnd, info, activate=activate)
+
     def close_window_gracefully(self, hwnd: int) -> bool:
         if os.name != "nt" or not hwnd:
             return False
@@ -215,34 +404,84 @@ class WindowController:
             return False
 
     def focus_window(self, hwnd: int) -> Optional[Tuple[int, int, int, int]]:
+        """Đưa cửa sổ lên trên cùng nhưng GIỮ NGUYÊN màn hình, vị trí và trạng thái phóng to/thường."""
         if os.name != "nt" or not hwnd:
             return None
         try:
             user32 = ctypes.windll.user32
-            if user32.IsIconic(hwnd):
-                user32.ShowWindow(hwnd, SW_RESTORE)
-            else:
-                user32.ShowWindow(hwnd, SW_SHOW)
+            h = int(hwnd)
+            if user32.IsIconic(h):
+                user32.ShowWindow(h, SW_RESTORE)
+            elif not user32.IsWindowVisible(h):
+                user32.ShowWindow(h, SW_SHOW)
 
             user32.keybd_event(0x12, 0, 0, 0)
             user32.keybd_event(0x12, 0, 2, 0)
-            user32.SetForegroundWindow(hwnd)
-            time.sleep(0.22)
+            user32.BringWindowToTop(h)
+            user32.SetForegroundWindow(h)
+            time.sleep(0.18)
 
             rect = RECT()
-            user32.GetWindowRect(hwnd, ctypes.byref(rect))
+            user32.GetWindowRect(h, ctypes.byref(rect))
             return (int(rect.left), int(rect.top), int(rect.right), int(rect.bottom))
         except Exception:
             return None
 
-    def wait_for_window(self, query: str, timeout_sec: float = 5.0) -> Optional[Dict[str, object]]:
+    def wait_for_window(
+        self,
+        query: str,
+        timeout_sec: float = 5.0,
+        exclude_hwnd: int = 0,
+    ) -> Optional[Dict[str, object]]:
         deadline = time.time() + timeout_sec
         while time.time() < deadline:
-            win = self.find_window(query)
+            win = self.find_window(query, exclude_hwnd=exclude_hwnd)
             if win is not None:
                 return win
-            time.sleep(0.3)
+            time.sleep(0.22)
         return None
+
+    def bring_new_app_to_front_async(
+        self,
+        query: str,
+        eddie_hwnd: int = 0,
+        timeout_sec: float = 4.5,
+        exclude_hwnd: int = 0,
+    ) -> None:
+        """Đợi cửa sổ ứng dụng mới vừa khởi chạy xuất hiện rồi đưa lên trên cùng (không bị EDDIE che)."""
+        if os.name != "nt":
+            return
+
+        def _worker() -> None:
+            ensure_not_topmost(eddie_hwnd)
+            win = self.wait_for_window(query, timeout_sec=timeout_sec, exclude_hwnd=exclude_hwnd)
+            if win is not None:
+                ensure_not_topmost(eddie_hwnd)
+                self.focus_window(int(win["hwnd"]))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def reapply_placement_async(
+        self,
+        query: str,
+        saved_placement: Dict[str, Any],
+        exclude_hwnd: int = 0,
+        activate: bool = False,
+        timeout_sec: float = 6.0,
+    ) -> None:
+        """Đợi cửa sổ mới thay thế (vd YouTube PWA) mở ra và khóa lại đúng màn hình & kích thước cũ."""
+        if os.name != "nt" or not saved_placement:
+            return
+
+        def _worker() -> None:
+            win = self.wait_for_window(query, timeout_sec=timeout_sec, exclude_hwnd=exclude_hwnd)
+            if win is not None:
+                new_hwnd = int(win["hwnd"])
+                self.apply_window_placement_info(new_hwnd, saved_placement, activate=activate)
+                time.sleep(0.35)
+                self.apply_window_placement_info(new_hwnd, saved_placement, activate=activate)
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     @staticmethod
     def paste_utf8_text(text: str, press_enter: bool = False) -> None:
@@ -286,7 +525,7 @@ class WindowController:
                 pyautogui.hotkey("ctrl", "l")
                 time.sleep(0.14)
                 self.paste_utf8_text(exact_url, press_enter=True)
-                return f'Đã mở thẳng video "{search_text}" ngay trên cửa sổ YouTube đang mở (không di chuyển chuột).'
+                return f'Đã mở thẳng video "{search_text}" ngay trên cửa sổ YouTube đang mở (giữ nguyên vị trí & chuột).'
 
             pyautogui.press("esc")
             time.sleep(0.10)
@@ -297,7 +536,7 @@ class WindowController:
             pyautogui.press("backspace")
             time.sleep(0.05)
             self.paste_utf8_text(search_text, press_enter=True)
-            return f'Đã tìm kiếm "{search_text}" trong phần mềm YouTube đang mở (giữ nguyên vị trí chuột).'
+            return f'Đã tìm kiếm "{search_text}" trong phần mềm YouTube đang mở (giữ nguyên màn hình & vị trí chuột).'
         finally:
             if restore_user_focus and prev_hwnd and prev_hwnd != hwnd:
                 time.sleep(0.15)

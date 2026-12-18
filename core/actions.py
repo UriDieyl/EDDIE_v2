@@ -28,7 +28,12 @@ from core.browser_profile import (
 )
 from core.config_manager import ConfigManager
 from core.context_scanner import BrowserYouTubeScanner
-from core.window_controller import WindowController
+from core.window_controller import (
+    WindowController,
+    allow_foreground_for_children,
+    ensure_not_topmost,
+    get_foreground_hwnd,
+)
 
 PROTECTED_PROCESSES = {
     "system",
@@ -74,6 +79,25 @@ class ActionExecutor:
         self.last_active_app: str = ""
         self._managed_yt_hwnd: int = 0
         self._last_launched_targets: Dict[str, Tuple[str, str, str]] = {}
+        self._get_eddie_hwnd = None
+
+    def set_eddie_hwnd_getter(self, getter) -> None:
+        self._get_eddie_hwnd = getter
+
+    def _current_eddie_hwnd(self) -> int:
+        if callable(self._get_eddie_hwnd):
+            try:
+                return int(self._get_eddie_hwnd() or 0)
+            except Exception:
+                return 0
+        return 0
+
+    def _prepare_foreground_launch(self) -> int:
+        """Cho phép cửa sổ phần mềm mới mở hiện lên TRÊN CÙNG (không bị EDDIE che mất)."""
+        eddie_hwnd = self._current_eddie_hwnd()
+        ensure_not_topmost(eddie_hwnd)
+        allow_foreground_for_children()
+        return eddie_hwnd
 
     @staticmethod
     def _launch_index_entry(entry: Tuple[str, str, str]) -> str:
@@ -96,8 +120,13 @@ class ActionExecutor:
         browser_exe: str = "",
         profile_directory: str = "",
         user_data_dir: str = "",
+        window_pos: Optional[Tuple[int, int]] = None,
+        window_size: Optional[Tuple[int, int]] = None,
+        start_maximized: bool = False,
     ) -> bool:
-        """Mở URL bằng ĐÚNG trình duyệt và hồ sơ đã đăng nhập (Profile), không nhảy chuột nếu background=True."""
+        """Mở URL bằng ĐÚNG trình duyệt, hồ sơ đã đăng nhập và đúng màn hình/kích thước cũ."""
+        if not background:
+            self._prepare_foreground_launch()
         exe = browser_exe or (self._find_chromium_exe() if prefer_app_window else "")
         if exe and os.name == "nt":
             try:
@@ -112,6 +141,9 @@ class ActionExecutor:
                     profile_directory=profile_directory,
                     user_data_dir=user_data_dir,
                     app_mode=prefer_app_window,
+                    window_pos=window_pos,
+                    window_size=window_size,
+                    start_maximized=start_maximized,
                 )
                 subprocess.Popen(cmd, startupinfo=si)
                 return True
@@ -207,17 +239,22 @@ class ActionExecutor:
             shortcut_entry = self.app_index.find_best_match(raw, fuzzy_cutoff=0.78)
             if shortcut_entry is not None:
                 try:
+                    eddie_hwnd = self._prepare_foreground_launch()
                     self.last_active_app = key
                     self._last_launched_targets[key] = shortcut_entry
-                    return self._launch_index_entry(shortcut_entry)
+                    msg = self._launch_index_entry(shortcut_entry)
+                    self.window_ctrl.bring_new_app_to_front_async(shortcut_entry[0], eddie_hwnd=eddie_hwnd)
+                    return msg
                 except OSError as exc:
                     return f"Lỗi khi mở shortcut '{shortcut_entry[0]}': {exc}"
 
             which_exe = shutil.which(raw) or shutil.which(f"{raw}.exe")
             if which_exe:
                 try:
+                    eddie_hwnd = self._prepare_foreground_launch()
                     subprocess.Popen([which_exe])
                     self.last_active_app = key
+                    self.window_ctrl.bring_new_app_to_front_async(raw, eddie_hwnd=eddie_hwnd)
                     return f"Đã mở ứng dụng: {raw}."
                 except OSError as exc:
                     return f"Lỗi khi mở '{raw}': {exc}"
@@ -225,8 +262,10 @@ class ActionExecutor:
             local_exe = self._find_local_program_exe(raw)
             if local_exe is not None:
                 try:
+                    eddie_hwnd = self._prepare_foreground_launch()
                     os.startfile(str(local_exe))
                     self.last_active_app = key
+                    self.window_ctrl.bring_new_app_to_front_async(local_exe.stem, eddie_hwnd=eddie_hwnd)
                     return f"Đã mở ứng dụng: {local_exe.stem}."
                 except OSError as exc:
                     return f"Lỗi khi mở '{local_exe.stem}': {exc}"
@@ -344,45 +383,77 @@ class ActionExecutor:
             except OSError:
                 pass
 
+        eddie_hwnd = self._current_eddie_hwnd()
+        fg_hwnd = get_foreground_hwnd()
+        eddie_is_fg = bool(eddie_hwnd and fg_hwnd == eddie_hwnd)
+        open_in_bg = bool(non_intrusive and not eddie_is_fg)
+
         # Trường hợp C: YouTube là ứng dụng web (Edge / Chrome / Brave / Cốc Cốc PWA) ĐANG MỞ
         if open_yt is not None:
+            yt_hwnd = int(open_yt["hwnd"])
             yt_title = str(open_yt.get("title", ""))
             is_standalone_yt = not self.window_ctrl.is_browser_window_title(yt_title)
             if is_standalone_yt and (prefer_installed or prefer_app_win):
-                self.window_ctrl.close_window_gracefully(int(open_yt["hwnd"]))
+                saved_placement = self.window_ctrl.get_window_placement_info(yt_hwnd)
+                win_pos = None
+                win_size = None
+                start_max = False
+                if saved_placement:
+                    start_max = bool(saved_placement.get("is_maximized", False))
+                    mon_info = saved_placement.get("monitor")
+                    if start_max and mon_info and mon_info.get("work"):
+                        wx, wy, _ww, _wh = mon_info["work"]
+                        win_pos = (int(wx), int(wy))
+                    else:
+                        win_pos = (int(saved_placement.get("x", 0)), int(saved_placement.get("y", 0)))
+                        win_size = (int(saved_placement.get("w", 1100)), int(saved_placement.get("h", 700)))
+
+                self.window_ctrl.close_window_gracefully(yt_hwnd)
                 time.sleep(0.12)
                 self._open_url_smart(
                     target_url,
                     prefer_app_window=True,
-                    background=non_intrusive,
+                    background=open_in_bg,
                     browser_exe=b_exe,
                     profile_directory=prof_dir,
                     user_data_dir=user_data_dir,
+                    window_pos=win_pos,
+                    window_size=win_size,
+                    start_maximized=start_max,
                 )
-                return f'Đã phát ngay video "{matched_title}" trên đúng phần mềm YouTube đã đăng nhập (giữ nguyên vị trí chuột){history_note}.'
+                if saved_placement:
+                    self.window_ctrl.reapply_placement_async(
+                        "youtube",
+                        saved_placement=saved_placement,
+                        exclude_hwnd=yt_hwnd,
+                        activate=not open_in_bg,
+                    )
+                return f'Đã phát ngay video "{matched_title}" trên đúng phần mềm YouTube & đúng màn hình cũ (giữ nguyên chuột){history_note}.'
 
             if self.window_ctrl.is_browser_window_title(yt_title):
                 self._open_url_smart(
                     target_url,
                     prefer_app_window=False,
-                    background=non_intrusive,
+                    background=open_in_bg,
                     browser_exe=b_exe,
                     profile_directory=prof_dir,
                     user_data_dir=user_data_dir,
                 )
                 return f'Đã phát ngay video "{matched_title}" ngay trên trình duyệt YouTube đang mở (giữ nguyên tài khoản & chuột){history_note}.'
 
-        # Trường hợp D: YouTube chưa mở -> mở trực tiếp bằng ĐÚNG trình duyệt & ĐÚNG hồ sơ đã đăng nhập của app YouTube cài sẵn
+        # Trường hợp D: YouTube chưa mở -> mở trực tiếp bằng ĐÚNG trình duyệt & ĐÚNG hồ sơ đã đăng nhập
         self._open_url_smart(
             target_url,
             prefer_app_window=(prefer_installed or prefer_app_win),
-            background=non_intrusive,
+            background=open_in_bg,
             browser_exe=b_exe,
             profile_directory=prof_dir,
             user_data_dir=user_data_dir,
         )
+        if not open_in_bg:
+            self.window_ctrl.bring_new_app_to_front_async("youtube", eddie_hwnd=eddie_hwnd)
         if matched_url:
-            return f'Đã phát ngay video "{matched_title}" trên phần mềm YouTube đã đăng nhập (không nhảy chuột){history_note}.'
+            return f'Đã phát ngay video "{matched_title}" trên phần mềm YouTube đã đăng nhập (giữ nguyên chuột){history_note}.'
         return f'Đã mở tìm kiếm YouTube cho "{clean}" trên đúng tài khoản của bạn.'
 
     # ------------------------------------------------------------------

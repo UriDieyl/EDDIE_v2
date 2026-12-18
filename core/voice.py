@@ -9,7 +9,7 @@
 import array
 import asyncio
 import base64
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import ctypes
 import difflib
 import hashlib
@@ -744,13 +744,19 @@ class VoiceEngine:
             self._mic_test_thread.join(timeout=1.5)
         self._mic_test_thread = None
 
-    def _build_audio_data(self, frames: List[bytes], sample_rate: int, sample_width: int) -> "sr.AudioData":
+    def _build_audio_data(
+        self,
+        frames: List[bytes],
+        sample_rate: int,
+        sample_width: int,
+        pad_sec: float = 0.12,
+    ) -> "sr.AudioData":
         raw_pcm = b"".join(frames)
         if sample_width == 2:
             raw_pcm = highpass_filter_16bit(raw_pcm, alpha=0.96)
             if self.auto_gain:
                 raw_pcm = normalize_pcm_16bit(raw_pcm, target_peak=21000, max_gain=10.0)
-            raw_pcm = pad_silence_16bit(raw_pcm, sample_rate=sample_rate, pad_sec=0.14)
+            raw_pcm = pad_silence_16bit(raw_pcm, sample_rate=sample_rate, pad_sec=pad_sec)
         return sr.AudioData(raw_pcm, sample_rate, sample_width)
 
     def listen_once(
@@ -888,11 +894,28 @@ class VoiceEngine:
                 return True, alts[0][0]
             return False, "Không nhận diện rõ giọng nói. Hãy thử tăng Độ nhạy / Gain Mic trong Cài đặt → Đàm thoại & Mic."
 
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        # Khi dò tên gọi EDDIE: trả về sớm ngay khi nhánh STT đầu tiên nghe rõ 'EDDIE' (giảm ~150-400 ms)
+        pool = ThreadPoolExecutor(max_workers=2)
+        try:
             fut_vi = pool.submit(_recognize_alts, "vi-VN")
             fut_en = pool.submit(_recognize_alts, "en-US")
-            vi_alts = fut_vi.result()
-            en_alts = fut_en.result()
+            if wake_words:
+                results_map = {}
+                for fut in as_completed([fut_vi, fut_en]):
+                    lang_tag = "vi" if fut is fut_vi else "en"
+                    alts = fut.result()
+                    results_map[lang_tag] = alts
+                    for txt, _c in alts[:3]:
+                        if extract_wake_command(txt, wake_words) is not None:
+                            pool.shutdown(wait=False, cancel_futures=True)
+                            return True, txt
+                vi_alts = results_map.get("vi", [])
+                en_alts = results_map.get("en", [])
+            else:
+                vi_alts = fut_vi.result()
+                en_alts = fut_en.result()
+        finally:
+            pool.shutdown(wait=False)
 
         best = select_best_bilingual_hypothesis(
             vi_alts,
@@ -956,10 +979,13 @@ class VoiceEngine:
         self,
         source: Any,
         max_wait_sec: float = 2.0,
-        short_pause_sec: float = 0.35,
-        long_pause_sec: float = 0.78,
+        short_pause_sec: float = 0.24,
+        long_pause_sec: float = 0.50,
         max_phrase_sec: float = 12.0,
         on_audio_level: Optional[Callable[[float], None]] = None,
+        check_cancel: bool = False,
+        pre_roll_sec: float = 0.42,
+        pad_sec: float = 0.12,
     ) -> Optional["sr.AudioData"]:
         sample_rate = source.SAMPLE_RATE
         sample_width = source.SAMPLE_WIDTH
@@ -983,9 +1009,11 @@ class VoiceEngine:
         last_lvl_emit = 0.0
         frames: List[bytes] = []
         pre_roll: List[bytes] = []
-        pre_max = max(4, int(0.55 / chunk_sec))
+        pre_max = max(3, int(pre_roll_sec / chunk_sec))
 
         while not self._wake_stop_event.is_set() and not self._wake_paused.is_set():
+            if check_cancel and self._listen_cancel_event.is_set():
+                return None
             now = time.time()
             if not started and (now - start_t) >= max_wait_sec:
                 return None
@@ -1027,9 +1055,11 @@ class VoiceEngine:
                 if rms >= sustain_thresh:
                     last_voice_t = now
 
-        if not started or len(frames) < 3:
+        if check_cancel and self._listen_cancel_event.is_set():
             return None
-        return self._build_audio_data(frames, sample_rate, sample_width)
+        if not started or len(frames) < 2:
+            return None
+        return self._build_audio_data(frames, sample_rate, sample_width, pad_sec=pad_sec)
 
     def _wake_loop(
         self,
@@ -1060,14 +1090,16 @@ class VoiceEngine:
                             and not self._is_speaking.is_set()
                             and not self._is_listening.is_set()
                         ):
-                            # Bước 1: Lắng nghe từ khóa gọi tên ('EDDIE') với độ trễ cực thấp (0.35s)
+                            # Bước 1: Dò từ khóa gọi tên ('EDDIE') siêu tốc (~0.22s ngắt câu + đệm gọn 0.06s)
                             audio = self._read_vad_from_open_source(
                                 source,
-                                max_wait_sec=2.0,
-                                short_pause_sec=0.35,
-                                long_pause_sec=0.72,
-                                max_phrase_sec=6.0,
+                                max_wait_sec=1.6,
+                                short_pause_sec=0.22,
+                                long_pause_sec=0.46,
+                                max_phrase_sec=2.8,
                                 on_audio_level=None,
+                                pre_roll_sec=0.30,
+                                pad_sec=0.06,
                             )
                             if audio is None or self._wake_stop_event.is_set() or self._wake_paused.is_set():
                                 continue
@@ -1080,13 +1112,14 @@ class VoiceEngine:
                             if trailing_cmd is None:
                                 continue
 
-                            # Nếu người dùng tắt chế độ 2 bước và nói liền "EDDIE mở youtube" -> chạy luôn
                             if not two_step_only and trailing_cmd and len(trailing_cmd.split()) >= 2:
                                 self.play_chime("ack")
                                 on_detected(trailing_cmd)
                                 break
 
-                            # Bước 2 (MẶC ĐỊNH): KÍCH HOẠT CHẾ ĐỘ NGHE -> Phát tiếng 'tít' + Bật hiệu ứng giao diện Micro/Orb!
+                            # Bước 2 (MẶC ĐỊNH): Phát tiếng 'tít' + Bật hiệu ứng giao diện ngay lập tức
+                            self._listen_cancel_event.clear()
+                            self._listen_stop_event.clear()
                             self._is_listening.set()
                             self.play_chime("listen")
                             if on_listening_start:
@@ -1096,16 +1129,22 @@ class VoiceEngine:
 
                             got_command = False
                             try:
-                                # Thu câu yêu cầu thực tế của người dùng (kèm sóng âm thời gian thực!)
                                 follow_audio = self._read_vad_from_open_source(
                                     source,
                                     max_wait_sec=6.5,
-                                    short_pause_sec=max(0.55, command_pause_sec * 0.72),
-                                    long_pause_sec=max(0.80, command_pause_sec),
+                                    short_pause_sec=max(0.50, command_pause_sec * 0.70),
+                                    long_pause_sec=max(0.75, command_pause_sec),
                                     max_phrase_sec=16.0,
                                     on_audio_level=on_audio_level,
+                                    check_cancel=True,
+                                    pre_roll_sec=0.45,
+                                    pad_sec=0.12,
                                 )
-                                if follow_audio is not None and not self._wake_stop_event.is_set():
+                                if (
+                                    follow_audio is not None
+                                    and not self._wake_stop_event.is_set()
+                                    and not self._listen_cancel_event.is_set()
+                                ):
                                     self.play_chime("stop")
                                     f_ok, f_text = self._transcribe_audio(follow_audio, stt_mode=stt_mode, wake_words=None)
                                     if f_ok and f_text:
@@ -1113,7 +1152,8 @@ class VoiceEngine:
                                         on_detected(f_text)
                                         break
                                 else:
-                                    self.play_chime("stop")
+                                    if not self._listen_cancel_event.is_set():
+                                        self.play_chime("stop")
                             finally:
                                 if on_audio_level:
                                     on_audio_level(0.0)

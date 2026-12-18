@@ -1,15 +1,25 @@
-EDDIE v26.12.18.19.01 — KHAC PHUC AI ORB, 1 THANH KEO NGANG, TU KHOA GOI TEN & BAO VE API KEY
-=============================================================================================
+EDDIE v26.12.18.23.01 — TOI UU WEBVIEW2, AI ORB & LOGO CHUAN MAU, DA MAN HINH & PHAN HOI TUC THI
+====================================================================================================
 
-CAC BAN SUA TRONG 26.12.18.19.01:
-1. Khoi phuc hoan toan qua cau 3D AI Orb & 7 lop vong sang Holographic (sua loi JS `of (-1, 1)` -> `of [-1, 1]`).
-2. Xoa bo 4 thanh keo phu trong tung bang, chi giu duy nhat 1 thanh keo doc dieu chinh chieu ngang
-   dong bo toan bo cot bang ben phai (chieu cao tung bang van keo rieng o mep day).
-3. Khoi phuc day du tu khoa goi ten mac dinh (eddie, eddy, edi, e di, hey eddie...) va tu dong phuc hoi
-   neu bi trong.
-4. Tich hop mac dinh toan bo 6 tinh nang uu tien phan mem, tuong tac cua so dang mo, chong nhay chuot,
-   quet lich su YouTube va nhin man hinh tu van vao loi phan mem (bo tab bat/tat thua trong Cai dat).
-5. Bao ve tuyet doi API Key & cau hinh sau khi cap nhat:
-   - Mo Cai dat luon doc truc tiep cau hinh moi nhat tu Python; khong cho luu de khi chua nap xong.
-   - Tu sao luu & tu khoi phuc API Key qua secrets_backup.json va thu muc cai dat cu neu bi trong.
-   - Them nut Hien/An ngay canh o Gemini API Key de kiem tra nhanh.
+CAC NANG CAP CHINH TRONG BAN 26.12.18.23.01:
+1. Toi uu hoa sau WebView2 (Phuong an 1):
+   - Pre-render cac lop tinh & hao quang sang ra anh dem canvas (giam manh shadowBlur trong vong lap 60 FPS)
+     giup ha tai CPU/GPU ma van giu tron 60 FPS muot ma.
+   - Tu ngu dong WebView2 sau 20 giay an xuong khay he thong va tu nap lai hoi thoai khi mo cua so.
+
+2. AI Orb, vong tron duoi chan & Logo hex 'e' sat hinh mau:
+   - Logo luc giac chu 'e' khoi 3D lien mach dong bo o 4 vi tri (thanh ben, thanh tieu de, loi Orb, icon .ico).
+   - Qua cau 3D dia cau so nhieu lop chieu sau (nua sau quy dao -> cau luc dia + logo -> nua truoc quy dao + specular).
+   - Be 7 vong Holographic dong tam chuyen sac Cyan -> Tim hong chuan mau.
+
+3. Nen toi hon, nut Micro toi gian & bo nut Huy:
+   - Nen dark cosmic toi sau hon (#01030a / #020612), nut micro 52px phang toi gian.
+   - Xoa nut Huy ben canh micro; khi dang nghe chi can bam lai vao nut Micro de huy.
+
+4. Giam do tre goi ten EDDIE gan nhu tuc thi:
+   - Ngat cau goi ten 0.22s, dem 0.06s, chot som nhanh STT song ngu ngay khi 1 nhanh nghe thay EDDIE.
+
+5. Quan ly da man hinh & thu tu lop cua so (Z-order):
+   - Cua so YouTube o man hinh 2 giu nguyen man hinh, vi tri va kich thuoc khi mo video.
+   - Thu nho & phong to EDDIE giu nguyen ngay tren man hinh hien tai.
+   - Mo phan mem moi hien thi len TREN cua so EDDIE.

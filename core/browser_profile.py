@@ -593,13 +593,24 @@ def build_chromium_app_launch_args(
     profile_directory: str = "",
     user_data_dir: str = "",
     app_mode: bool = True,
+    window_pos: Optional[Tuple[int, int]] = None,
+    window_size: Optional[Tuple[int, int]] = None,
+    start_maximized: bool = False,
 ) -> List[str]:
-    """Tạo danh sách tham số khởi chạy Chromium với đúng hồ sơ đã đăng nhập."""
+    """Tạo danh sách tham số khởi chạy Chromium với đúng hồ sơ đã đăng nhập và đúng vị trí/màn hình cũ."""
     cmd = [browser_exe]
     if user_data_dir:
         cmd.append(f"--user-data-dir={user_data_dir}")
     if profile_directory:
         cmd.append(f"--profile-directory={profile_directory}")
+    if window_pos is not None:
+        cmd.append(f"--window-position={int(window_pos[0])},{int(window_pos[1])}")
+    if window_size is not None and not start_maximized:
+        w = max(320, int(window_size[0]))
+        h = max(240, int(window_size[1]))
+        cmd.append(f"--window-size={w},{h}")
+    if start_maximized:
+        cmd.append("--start-maximized")
     if app_mode:
         cmd.append(f"--app={url}")
     else:

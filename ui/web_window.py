@@ -40,6 +40,7 @@ from core.history_manager import HistoryManager
 from core.startup_manager import is_startup_enabled, set_startup_enabled
 from core.memory_optimizer import apply_webview2_memory_flags, trim_process_memory
 from core.system_monitor import SystemHardwareMonitor
+from core.window_controller import ensure_not_topmost, get_monitor_info_for_hwnd, get_window_placement_info, rect_center_in_rect
 from core.updater import GitHubUpdater
 from core.version import APP_VERSION
 from core.voice import AVAILABLE_TTS_VOICES, VoiceEngine
@@ -131,12 +132,20 @@ class EddieWebBridge:
         self._is_hidden = False
         self._is_maximized = False
         self._normal_rect: Optional[tuple[int, int, int, int]] = None
+        self._normal_monitor: Optional[int] = None
+        self._saved_min_placement: Optional[Dict[str, Any]] = None
         self._hwnd: int = 0
+        self._index_uri: str = ""
+        self._is_hibernated: bool = False
+        self._hibernate_timer: Optional[threading.Timer] = None
+        self._cached_chat_messages: List[Dict[str, Any]] = []
         self._stop_metrics = threading.Event()
         self._hw_monitor = SystemHardwareMonitor()
         self._mic_calibrated_label = "Mic: Siêu nhạy"
         self._apply_voice_config_to_engine()
         self._voice.set_web_audio_player(self._play_tts_in_webview)
+        if hasattr(self._brain.executor, 'set_eddie_hwnd_getter'):
+            self._brain.executor.set_eddie_hwnd_getter(self._resolve_own_hwnd)
 
         # Đồng bộ trạng thái Startup thực tế với Windows Registry
         actual_startup = is_startup_enabled()
@@ -146,8 +155,10 @@ class EddieWebBridge:
     # ------------------------------------------------------------------
     # Internal helpers (prefixed with _ so pywebview ignores them)
     # ------------------------------------------------------------------
-    def _attach_window(self, window: Any) -> None:
+    def _attach_window(self, window: Any, index_uri: str = '') -> None:
         self._window = window
+        if index_uri:
+            self._index_uri = index_uri
 
     def _resolve_own_hwnd(self) -> int:
         if os.name != "nt":
@@ -245,10 +256,16 @@ class EddieWebBridge:
         }
         if include_recent:
             payload["history_recent"] = self._history.get_recent(3)
-        encoded = json.dumps(payload, ensure_ascii=False)
-        self._eval_js(f"window.eddieOnMessage && window.eddieOnMessage({encoded})")
+        self._cached_chat_messages.append(dict(payload))
+        if len(self._cached_chat_messages) > 40:
+            self._cached_chat_messages = self._cached_chat_messages[-40:]
+        if not self._is_hibernated:
+            encoded = json.dumps(payload, ensure_ascii=False)
+            self._eval_js(f"window.eddieOnMessage && window.eddieOnMessage({encoded})")
 
     def _push_metrics(self, snapshot: Dict[str, Any]) -> None:
+        if self._is_hibernated:
+            return
         data = dict(snapshot)
         data["mic_text"] = self._mic_calibrated_label
         payload = json.dumps(data, ensure_ascii=False)
@@ -307,6 +324,7 @@ class EddieWebBridge:
             self._push_status("idle", f"Hãy nói một câu lệnh ({hk})...", "Hệ thống: Sẵn sàng")
 
     def _on_started(self) -> None:
+        ensure_not_topmost(self._resolve_own_hwnd())
         """Khởi động các dịch vụ chạy nền sau khi cửa sổ WebView2 mở lên."""
         self._setup_tray()
         self._register_global_hotkeys()
@@ -371,7 +389,7 @@ class EddieWebBridge:
         if self._is_hidden and not self._config.get("wake_silent_background", True):
             self._show_window()
         lang = self._config.get("language", "vi")
-        v_txt = "EDDIE đang nghe... Hãy nói yêu cầu của bạn!" if lang == "vi" else "EDDIE is listening... Speak your request!"
+        v_txt = "Đang nghe... (bấm lại nút mic để hủy)" if lang == "vi" else "Listening... (click mic to cancel)"
         s_txt = "Hệ thống: Đang nghe" if lang == "vi" else "System: Listening"
         self._push_status("listening", v_txt, s_txt)
         if self._is_hidden:
@@ -422,14 +440,66 @@ class EddieWebBridge:
         else:
             self.window_hide_to_tray()
 
+    def _cancel_hibernate_timer(self) -> None:
+        if self._hibernate_timer is not None:
+            try:
+                self._hibernate_timer.cancel()
+            except Exception:
+                pass
+            self._hibernate_timer = None
+
+    def _enter_ui_hibernation(self) -> None:
+        """Ngủ đông WebView2 sau 20 giây ẩn khay hệ thống để giải phóng phần lớn RAM trình duyệt."""
+        if not self._is_hidden or self._is_hibernated or self._window is None:
+            return
+        if self._busy or self._voice.is_listening or self._voice.is_testing_mic:
+            return
+        try:
+            self._window.load_url("about:blank")
+            self._is_hibernated = True
+            trim_process_memory(include_gc=True)
+        except Exception:
+            pass
+
     def _show_window(self) -> None:
         if self._window is None:
             return
+        self._cancel_hibernate_timer()
         try:
-            self._window.show()
-            self._window.restore()
+            hwnd = self._resolve_own_hwnd()
+            if os.name == "nt" and hwnd:
+                user32 = ctypes.windll.user32
+                SW_RESTORE = 9
+                SW_SHOW = 5
+                SWP_NOZORDER = 0x0004
+                SWP_SHOWWINDOW = 0x0040
+                if user32.IsIconic(hwnd):
+                    user32.ShowWindow(hwnd, SW_RESTORE)
+                else:
+                    user32.ShowWindow(hwnd, SW_SHOW)
+                if self._saved_min_placement:
+                    mon = self._saved_min_placement.get("monitor")
+                    if self._saved_min_placement.get("is_maximized") and mon and mon.get("work"):
+                        wx, wy, ww, wh = mon["work"]
+                        user32.SetWindowPos(hwnd, 0, int(wx), int(wy), int(ww), int(wh), SWP_NOZORDER | SWP_SHOWWINDOW)
+                        self._is_maximized = True
+                    elif mon and mon.get("monitor_rect"):
+                        x = int(self._saved_min_placement.get("x", 80))
+                        y = int(self._saved_min_placement.get("y", 80))
+                        w = max(960, int(self._saved_min_placement.get("w", 1260)))
+                        h = max(620, int(self._saved_min_placement.get("h", 760)))
+                        user32.SetWindowPos(hwnd, 0, x, y, w, h, SWP_NOZORDER | SWP_SHOWWINDOW)
+                ensure_not_topmost(hwnd)
+            else:
+                self._window.show()
+                self._window.restore()
+
             self._is_hidden = False
-            self._eval_js("window.eddieOnVisibility && window.eddieOnVisibility(true)")
+            if self._is_hibernated and self._index_uri:
+                self._is_hibernated = False
+                self._window.load_url(self._index_uri)
+            else:
+                self._eval_js("window.eddieOnVisibility && window.eddieOnVisibility(true)")
         except Exception:
             pass
 
@@ -447,6 +517,7 @@ class EddieWebBridge:
 
     def _quit_app(self) -> None:
         self._stop_metrics.set()
+        self._cancel_hibernate_timer()
         self._voice.stop_mic_test()
         self._voice.stop_wake_word()
         self._voice.cancel_listening()
@@ -520,7 +591,7 @@ class EddieWebBridge:
             self._show_window()
 
         hk = self._config.get("voice_hotkey", "ctrl+alt+space")
-        self._push_status("listening", f"Đang nghe... (bấm nút mic hoặc {hk} để gửi ngay)", "Hệ thống: Đang nghe")
+        self._push_status("listening", "Đang nghe... (bấm lại nút mic để hủy)", "Hệ thống: Đang nghe")
         if self._is_hidden:
             self._notify_tray("EDDIE", "Đang nghe lệnh giọng nói...")
 
@@ -576,6 +647,7 @@ class EddieWebBridge:
             "audio_devices": {"inputs": [{"index": None, "name": "Mặc định hệ thống (Default)", "value": "", "is_default": True}], "outputs": [{"index": None, "name": "Mặc định hệ thống (Default)", "value": "", "is_default": True}]},
             "recent_history": self._history.get_recent(3),
             "metrics": snap,
+            "cached_messages": list(self._cached_chat_messages),
             "welcome_messages": [
                 {
                     "sender": "system",
@@ -625,11 +697,25 @@ class EddieWebBridge:
         return cur
 
     def window_minimize(self) -> None:
-        if self._window is not None:
+        """Thu nhỏ cửa sổ xuống Taskbar nhưng ghi nhớ chính xác màn hình hiện tại để tránh nhảy về màn 1."""
+        if self._window is None:
+            return
+        try:
+            hwnd = self._resolve_own_hwnd()
+            if os.name == "nt" and hwnd:
+                placement = get_window_placement_info(hwnd)
+                if placement:
+                    placement["is_maximized"] = bool(self._is_maximized)
+                    self._saved_min_placement = placement
+                SW_MINIMIZE = 6
+                ctypes.windll.user32.ShowWindow(hwnd, SW_MINIMIZE)
+                return
             self._window.minimize()
+        except Exception:
+            pass
 
     def window_toggle_maximize(self) -> None:
-        """Phóng to vừa khít vùng làm việc (rcWork) — KHÔNG BAO GIỜ che mất thanh Windows Taskbar."""
+        """Phóng to vừa khít vùng làm việc (rcWork) trên đúng màn hình hiện tại (không che Taskbar, không nhảy về màn 1)."""
         if self._window is None:
             return
         try:
@@ -637,16 +723,26 @@ class EddieWebBridge:
             SWP_NOZORDER = 0x0004
             SWP_SHOWWINDOW = 0x0040
 
-            if self._is_maximized:
-                if os.name == "nt" and hwnd and self._normal_rect:
-                    x, y, w, h = self._normal_rect
-                    ctypes.windll.user32.SetWindowPos(hwnd, 0, x, y, w, h, SWP_NOZORDER | SWP_SHOWWINDOW)
-                else:
-                    self._window.restore()
-                self._is_maximized = False
-                return
-
             if os.name == "nt" and hwnd:
+                cur_mon = get_monitor_info_for_hwnd(hwnd)
+                cur_hmon = cur_mon["hmonitor"] if cur_mon else None
+
+                if self._is_maximized:
+                    if self._normal_rect and cur_mon:
+                        x, y, w, h = self._normal_rect
+                        norm_bounds = (x, y, x + w, y + h)
+                        if not rect_center_in_rect(norm_bounds, cur_mon["monitor_rect"]):
+                            wx, wy, ww, wh = cur_mon["work"]
+                            w = min(w, ww)
+                            h = min(h, wh)
+                            x = wx + (ww - w) // 2
+                            y = wy + (wh - h) // 2
+                        ctypes.windll.user32.SetWindowPos(hwnd, 0, int(x), int(y), int(w), int(h), SWP_NOZORDER | SWP_SHOWWINDOW)
+                    else:
+                        self._window.restore()
+                    self._is_maximized = False
+                    return
+
                 rect = _RECT()
                 if ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect)):
                     self._normal_rect = (
@@ -655,27 +751,41 @@ class EddieWebBridge:
                         max(960, int(rect.right - rect.left)),
                         max(620, int(rect.bottom - rect.top)),
                     )
-                work = get_monitor_work_area_for_hwnd(hwnd)
-                if work is not None:
-                    wx, wy, ww, wh = work
-                    ctypes.windll.user32.SetWindowPos(hwnd, 0, wx, wy, ww, wh, SWP_NOZORDER | SWP_SHOWWINDOW)
+                    self._normal_monitor = cur_hmon
+                if cur_mon and cur_mon.get("work"):
+                    wx, wy, ww, wh = cur_mon["work"]
+                    ctypes.windll.user32.SetWindowPos(hwnd, 0, int(wx), int(wy), int(ww), int(wh), SWP_NOZORDER | SWP_SHOWWINDOW)
                     self._is_maximized = True
                     return
 
-            self._window.maximize()
-            self._is_maximized = True
+            if self._is_maximized:
+                self._window.restore()
+                self._is_maximized = False
+            else:
+                self._window.maximize()
+                self._is_maximized = True
         except Exception:
             pass
 
     def window_hide_to_tray(self) -> None:
         if self._tray_icon is not None and self._window is not None:
             try:
+                hwnd = self._resolve_own_hwnd()
+                if os.name == "nt" and hwnd:
+                    placement = get_window_placement_info(hwnd)
+                    if placement:
+                        placement["is_maximized"] = bool(self._is_maximized)
+                        self._saved_min_placement = placement
                 self._eval_js("window.eddieOnVisibility && window.eddieOnVisibility(false)")
                 self._window.hide()
                 self._is_hidden = True
                 threading.Timer(0.4, trim_process_memory).start()
+                self._cancel_hibernate_timer()
+                self._hibernate_timer = threading.Timer(20.0, self._enter_ui_hibernation)
+                self._hibernate_timer.daemon = True
+                self._hibernate_timer.start()
                 hk = self._config.get("voice_hotkey", "ctrl+alt+space")
-                self._notify_tray("EDDIE", f"Đang chạy ngầm. Nói 'EDDIE, <lệnh>' hoặc bấm {hk}.")
+                self._notify_tray("EDDIE", f"Đang chạy ngầm. Nói 'EDDIE' hoặc bấm {hk}.")
                 return
             except Exception:
                 pass
@@ -693,7 +803,9 @@ class EddieWebBridge:
 
     def toggle_mic(self) -> bool:
         if self._voice.is_listening:
-            self._voice.stop_listening_and_process()
+            self._voice.cancel_listening()
+            if not self._busy:
+                self._idle_status()
         else:
             self._start_listening_async(from_hotkey=False)
         return True
@@ -966,18 +1078,20 @@ def run_web_app(
         start_minimized=start_minimized,
     )
 
+    index_uri = index_html.resolve().as_uri()
     win = webview.create_window(
         title=f"EDDIE — v{APP_VERSION}",
-        url=index_html.resolve().as_uri(),
+        url=index_uri,
         js_api=bridge,
         width=1260,
         height=760,
         min_size=(960, 620),
         frameless=True,
         easy_drag=False,
-        background_color="#040714",
+        on_top=False,
+        background_color="#01030a",
     )
-    bridge._attach_window(win)
+    bridge._attach_window(win, index_uri=index_uri)
 
     def on_closing() -> bool:
         bridge.window_hide_to_tray()
