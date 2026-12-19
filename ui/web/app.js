@@ -4,7 +4,7 @@
  */
 
 const state = {
-  version: "26.12.18.23.01",
+  version: "26.12.19.11.01",
   lang: "vi",
   activePage: "dashboard",
   sidebarCollapsed: false,
@@ -1115,9 +1115,12 @@ window.eddieOnMicTestLevel = function (data) {
   }
   if (rmsTxt) rmsTxt.textContent = `${pct}% (RMS: ${data.rms || 0})`;
   if (statusEl) {
+    const aecTag = data.speaker_active
+      ? ` | Đang lọc tiếng loa (${data.speaker_rms || 0} RMS)`
+      : (data.aec_running ? " | AEC lọc loa: Sẵn sàng" : "");
     statusEl.textContent = data.triggered
-      ? "✓ Micro đã bắt rõ giọng nói của bạn!"
-      : "Đang nghe nền yên tĩnh... (nói thử hoặc kéo thanh Gain Boost cao hơn)";
+      ? `✓ Micro đã bắt rõ giọng nói của bạn!${aecTag}`
+      : `Đang nghe nền... (nói thử ở khoảng cách bình thường)${aecTag}`;
   }
 };
 
@@ -1953,6 +1956,17 @@ function populateSettingsForm() {
   const chimeEl = document.getElementById("set-sound-chime");
   if (chimeEl) chimeEl.checked = Boolean(c.sound_chime_enabled !== undefined ? c.sound_chime_enabled : true);
 
+  const aecOn = Boolean(c.speaker_aec_enabled !== undefined ? c.speaker_aec_enabled : true);
+  const aecEl = document.getElementById("set-speaker-aec");
+  if (aecEl) aecEl.checked = aecOn;
+  const aecStrVal = Number(c.speaker_aec_strength !== undefined ? c.speaker_aec_strength : 85);
+  const aecStrEl = document.getElementById("set-aec-strength");
+  const aecStrBadge = document.getElementById("val-aec-strength");
+  if (aecStrEl) aecStrEl.value = String(aecStrVal);
+  if (aecStrBadge) aecStrBadge.textContent = `${aecStrVal}%`;
+  const aecRow = document.getElementById("speaker-aec-strength-row");
+  if (aecRow) aecRow.style.opacity = aecOn ? "1" : "0.45";
+
   const wakeModeEl = document.getElementById("set-wake-mode");
   if (wakeModeEl) wakeModeEl.value = c.wake_activation_mode || "two_step";
 }
@@ -2317,6 +2331,8 @@ function bindEvents() {
       audio_input_device: document.getElementById("set-audio-input").value,
       audio_output_device: document.getElementById("set-audio-output").value,
       sound_chime_enabled: document.getElementById("set-sound-chime").checked,
+      speaker_aec_enabled: document.getElementById("set-speaker-aec").checked,
+      speaker_aec_strength: parseInt(document.getElementById("set-aec-strength").value, 10) || 85,
       wake_activation_mode: document.getElementById("set-wake-mode").value,
       wake_word_enabled: document.getElementById("set-wake-enabled").checked,
       wake_silent_background: document.getElementById("set-silent-bg").checked,
@@ -2409,6 +2425,8 @@ function bindEvents() {
       mic_auto_sensitivity: document.getElementById("set-mic-auto-sens").checked,
       mic_manual_threshold: parseInt(document.getElementById("set-mic-thresh").value, 10) || 42,
       sound_chime_enabled: document.getElementById("set-sound-chime").checked,
+      speaker_aec_enabled: document.getElementById("set-speaker-aec").checked,
+      speaker_aec_strength: parseInt(document.getElementById("set-aec-strength").value, 10) || 85,
     });
   };
 
@@ -2457,6 +2475,16 @@ function bindEvents() {
 
   document.getElementById("set-mic-sens").addEventListener("change", pushLiveAudioPreview);
   document.getElementById("set-sound-chime").addEventListener("change", pushLiveAudioPreview);
+  document.getElementById("set-speaker-aec").addEventListener("change", (e) => {
+    const aecRow = document.getElementById("speaker-aec-strength-row");
+    if (aecRow) aecRow.style.opacity = e.target.checked ? "1" : "0.45";
+    pushLiveAudioPreview();
+  });
+  document.getElementById("set-aec-strength").addEventListener("input", (e) => {
+    const v = parseInt(e.target.value, 10);
+    document.getElementById("val-aec-strength").textContent = `${v}%`;
+    pushLiveAudioPreview();
+  });
 
   document.getElementById("btn-test-chime").addEventListener("click", () => {
     pushLiveAudioPreview();
@@ -2494,7 +2522,7 @@ async function hydrateFromPython() {
   if (!api()) return;
   try {
     const boot = await api().get_initial_state();
-    state.version = boot.version || "26.12.18.23.01";
+    state.version = boot.version || "26.12.19.11.01";
     state.voices = boot.voices || [];
     state.audioDevices = boot.audio_devices || { inputs: [], outputs: [] };
     document.getElementById("titlebar-text").textContent = `EDDIE — v${state.version}`;

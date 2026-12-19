@@ -76,7 +76,7 @@ INFO_QUERY_PATTERNS = [
     re.compile(r"^(?:giải thích|so sánh|phân biệt|tóm tắt|định nghĩa|hướng dẫn cách|làm thế nào|làm sao để|tại sao|vì sao|khi nào|ở đâu|ai là|cái gì là|có những|cho hỏi|hỏi về|tư vấn về|gợi ý về)\b", flags=re.I),
     re.compile(r"(?:\blà gì\b|\bnhư thế nào\b|\bkhác nhau thế nào\b|\bkhác gì nhau\b|\bcó tác dụng gì\b|\bcó nghĩa là gì\b|\bbao nhiêu\b|\bở đâu\b|\bnguyên nhân\b|\bcách khắc phục\b|\?$)", flags=re.I),
     # Câu hỏi kiến thức Tiếng Anh
-    re.compile(r"^(?:what is|what are|who is|why does|why is|how to|how does|explain|compare|summarize|tell me about|find info about|find information|recommend|suggest|list)\b", flags=re.I),
+    re.compile(r"^(?:what is|what are|what's|who is|who's|why does|why is|why do|how to|how does|how do|how can|when is|where is|explain|compare|summarize|define|translate|tell me about|find info about|find information|recommend|suggest|list|can you explain|could you explain)\b", flags=re.I),
 ]
 
 # 5. Các tiền tố lệnh hành động rõ ràng (không bị hiểu nhầm là info_query)
@@ -86,7 +86,7 @@ STRONG_ACTION_PREFIX_RE = re.compile(
     r"sắp xếp thư mục|dọn dẹp thư mục|tạo thư mục|đổi tên|tìm file|chuyển sang|quay lại cửa sổ|"
     r"dừng video|tạm dừng|tiếp tục phát|video tiếp theo|toàn màn hình|cuộn xuống|cuộn lên|"
     r"lưu|hoàn tác|mở tab mới|đóng tab|mở web|truy cập|nạp lại plugin|cập nhật danh sách ứng dụng|"
-    r"open|launch|close|kill|volume|brightness|lock|type|press|hotkey|edit file|organize folder|create folder|find file|switch to)\b",
+    r"open|launch|start|run|close|exit|quit|kill|play|watch|pause|resume|skip|next|previous|volume|turn up|turn down|increase|decrease|mute|unmute|brightness|lock|shut down|shutdown|sleep|put .* to sleep|restart|reboot|cancel|type|press|hotkey|edit file|organize folder|create folder|find file|switch to|please |can you |could you )\b",
     flags=re.I,
 )
 

@@ -58,6 +58,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "audio_output_device": "",
     "wake_activation_mode": "two_step",
     "sound_chime_enabled": True,
+    "speaker_aec_enabled": True,
+    "speaker_aec_strength": 85,
     "reuse_open_app_windows": True,
     "youtube_open_in_app_window": True,
     "allow_screen_analysis": True,
@@ -78,7 +80,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "speech_pause_threshold": 0.85,
     "speech_phrase_limit": 25,
     "dry_run_default": False,
-    "wake_words": ["eddie", "eddy", "edi", "edie", "addy", "eddi", "ê đi", "ét đi", "e đi", "ế đi", "ít đi", "y đi", "ây đi", "hey eddie", "hey eddy", "hey trợ lý"],
+    "wake_words": ["eddie", "eddy", "edi", "edie", "addy", "eddi", "ok eddie", "hey eddie", "hey eddy", "ê đi", "ét đi", "e đi", "ế đi", "ít đi", "y đi", "ây đi", "hey trợ lý"],
     "voice_corrections": {
         "tên file": "Teamfight Tactics",
         "tên phai": "Teamfight Tactics",

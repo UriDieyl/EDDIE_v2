@@ -633,6 +633,15 @@ class AssistantBrain:
         return str(data["choices"][0]["message"]["content"]).strip()
 
     def _match_offline_rules(self, text: str, dry_run: bool, allow_ai_fallthrough: bool) -> Optional[str]:
+        # Chuẩn hóa nhẹ tiền tố lịch sự tiếng Anh/Việt ("please open youtube", "can you pause video" -> "open youtube")
+        stripped_text = re.sub(
+            r"^(?:please|can you please|could you please|can you|could you|would you|hey eddie|ok eddie|hãy|giúp tôi|làm ơn)\s+",
+            "",
+            text.strip(),
+            flags=re.I,
+        ).strip()
+        if stripped_text:
+            text = stripped_text
         low = text.lower().strip()
 
         # --- ĐỐI CHIẾU CÂU LỆNH NGẮN VỚI PHẦN MỀM ĐANG CHẠY (MỌI ỨNG DỤNG) ---
@@ -665,15 +674,15 @@ class AssistantBrain:
             return self.executor.open_app(m_open_new.group(1), force_new=True)
 
         # Điều khiển phát/dừng, chuyển bài, phóng to, cuộn trang trên cửa sổ đang mở
-        if low in {"dừng video", "tạm dừng", "dừng nhạc", "phát tiếp", "tiếp tục phát", "pause", "pause video", "resume"}:
+        if low in {"dừng video", "tạm dừng", "dừng nhạc", "phát tiếp", "tiếp tục phát", "pause", "pause video", "pause the video", "pause music", "resume", "resume video", "play video", "unpause"}:
             return self.executor.control_media("toggle")
-        if low in {"video tiếp theo", "bài tiếp theo", "chuyển bài", "next video", "next"}:
+        if low in {"video tiếp theo", "bài tiếp theo", "chuyển bài", "next video", "next song", "skip video", "skip song", "next"}:
             return self.executor.control_media("next")
-        if low in {"video trước", "bài trước", "previous video", "back", "quay lại trang trước"}:
+        if low in {"video trước", "bài trước", "previous video", "previous song", "go back", "back", "quay lại trang trước"}:
             return self.executor.control_media("prev")
-        if low in {"toàn màn hình", "phóng to video", "thoát toàn màn hình", "fullscreen"}:
+        if low in {"toàn màn hình", "phóng to video", "thoát toàn màn hình", "fullscreen", "full screen", "toggle fullscreen", "exit fullscreen"}:
             return self.executor.control_media("fullscreen")
-        if low in {"tắt tiếng video", "bật tiếng video", "mute video"}:
+        if low in {"tắt tiếng video", "bật tiếng video", "mute video", "mute the video", "unmute video"}:
             return self.executor.control_media("mute_video")
         if low in {"cuộn xuống", "lướt xuống", "scroll down"}:
             return self.executor.control_media("scroll_down")
@@ -715,7 +724,7 @@ class AssistantBrain:
         # --- NHÓM LỆNH YOUTUBE TỰ NHIÊN (kể cả câu nối tiếp không nhắc lại chữ 'youtube': "mở video come my way") ---
         m_yt_on = re.match(
             r"^(?:mở|vào|xem|nghe|phát|tìm kiếm|tìm|bật|bật lại|mở lại|open|play|watch|search)\s+"
-            r"(?:(?:một|1)\s+)?(?:video|clip|bài hát|bài|nhạc)?\s*(.*?)\s*"
+            r"(?:(?:một|1|the|a)\s+)?(?:video|clip|song|music|track|bài hát|bài|nhạc)?\s*(.*?)\s*"
             r"(?:ở trên|trên|ở|trong|tại|on|in)\s+(?:youtube|du túp)$",
             text,
             flags=re.I,
@@ -735,7 +744,7 @@ class AssistantBrain:
         # vd: "mở video come my way", "phát bài come my way", "xem clip ..."
         m_yt_direct_video = re.match(
             r"^(?:mở|xem|nghe|phát|bật|mở lại|bật lại|open|play|watch)\s+"
-            r"(?:(?:một|1)\s+)?(?:video|clip|bài hát|bài nhạc|bài|nhạc)\s+(.+)$",
+            r"(?:(?:một|1|the|a)\s+)?(?:video|clip|song|music|track|bài hát|bài nhạc|bài|nhạc)\s+(.+)$",
             text,
             flags=re.I,
         )
@@ -813,17 +822,17 @@ class AssistantBrain:
             return self.executor.open_app(raw_target)
 
         # --- NHÓM NGUỒN MÁY TÍNH (TẮT MÁY, SLEEP, KHỞI ĐỘNG LẠI, HỦY TẮT MÁY) ---
-        if re.match(r"^(?:hủy tắt máy|dừng tắt máy|không tắt máy nữa|hủy khởi động lại|cancel shutdown|abort shutdown)$", low):
+        if re.match(r"^(?:hủy tắt máy|dừng tắt máy|không tắt máy nữa|hủy khởi động lại|cancel shutdown|cancel shut down|abort shutdown|stop shutdown)$", low):
             return self.executor.cancel_shutdown(dry_run=dry_run)
 
         if re.match(
-            r"^(?:ngủ máy|sleep máy|sleep máy tính|cho máy ngủ|đưa máy vào chế độ ngủ|đưa máy về chế độ ngủ|bật chế độ ngủ|chế độ ngủ|sleep|sleep pc|sleep computer)$",
+            r"^(?:ngủ máy|sleep máy|sleep máy tính|cho máy ngủ|đưa máy vào chế độ ngủ|đưa máy về chế độ ngủ|bật chế độ ngủ|chế độ ngủ|sleep|sleep pc|sleep computer|put computer to sleep|put pc to sleep|put my pc to sleep|go to sleep)$",
             low,
         ):
             return self.executor.sleep_pc(dry_run=dry_run)
 
         m_shut_delay = re.match(
-            r"^(?:tắt máy|tắt máy tính|shutdown|shutdown pc|turn off computer)(?:\s+(?:ngay lập tức|ngay|now)|(?:\s+(?:sau|in)\s+(\d+)\s*(giây|phút|s|sec|min|minute)?s?))?$",
+            r"^(?:tắt máy|tắt máy tính|shutdown|shut down|shutdown pc|shut down pc|shut down computer|shut down the computer|shutdown computer|turn off computer|turn off my computer|turn off pc)(?:\s+(?:ngay lập tức|ngay|now)|(?:\s+(?:sau|in)\s+(\d+)\s*(giây|phút|s|sec|second|min|minute)?s?))?$",
             low,
         )
         if m_shut_delay:
@@ -838,7 +847,7 @@ class AssistantBrain:
             return self.executor.shutdown_pc(delay_sec=delay, dry_run=dry_run)
 
         m_restart = re.match(
-            r"^(?:khởi động lại máy|khởi động lại máy tính|restart máy|restart pc|restart computer|restart)(?:\s+(?:ngay|now))?$",
+            r"^(?:khởi động lại máy|khởi động lại máy tính|restart máy|restart pc|restart computer|restart the computer|reboot|reboot pc|reboot computer|restart)(?:\s+(?:ngay|now))?$",
             low,
         )
         if m_restart:
@@ -846,12 +855,12 @@ class AssistantBrain:
             return self.executor.restart_pc(delay_sec=delay, dry_run=dry_run)
 
         # --- NHÓM ĐÓNG ỨNG DỤNG ---
-        m_close = re.match(r"^(?:đóng|tắt ứng dụng|tắt phần mềm|thoát|close|kill)\s+(.+)$", text, flags=re.I)
+        m_close = re.match(r"^(?:đóng|tắt ứng dụng|tắt phần mềm|thoát|close|exit|quit|kill)\s+(.+)$", text, flags=re.I)
         if m_close:
             return self.executor.close_app(m_close.group(1), dry_run=dry_run)
 
         # --- NHÓM ĐIỀU KHIỂN HỆ THỐNG ---
-        m_vol_up = re.match(r"^(?:tăng âm lượng|to lên|volume up)(?:\s+(\d+))?$", low)
+        m_vol_up = re.match(r"^(?:tăng âm lượng|to lên|volume up|turn up volume|turn up the volume|increase volume|louder)(?:\s+(?:by\s+)?(\d+))?$", low)
         if m_vol_up:
             return self.executor.set_volume("up", int(m_vol_up.group(1) or 10))
 
@@ -862,7 +871,7 @@ class AssistantBrain:
         if low in {"tắt tiếng", "tắt âm lượng", "mute", "im lặng"}:
             return self.executor.set_volume("mute")
 
-        m_bright = re.match(r"^(?:đặt độ sáng|độ sáng|brightness)\s+(\d+)%?$", low)
+        m_bright = re.match(r"^(?:đặt độ sáng|độ sáng|set brightness to|set brightness|brightness)\s+(\d+)%?$", low)
         if m_bright:
             return self.executor.set_brightness(int(m_bright.group(1)))
 

@@ -1,25 +1,22 @@
-EDDIE v26.12.18.23.01 — TOI UU WEBVIEW2, AI ORB & LOGO CHUAN MAU, DA MAN HINH & PHAN HOI TUC THI
-====================================================================================================
+EDDIE v26.12.19.11.01 — LOC AM THANH LOA (AEC), NHAN DIEN TIENG ANH, NGHE NHAY & THU GON TASKBAR
+================================================================================================
 
-CAC NANG CAP CHINH TRONG BAN 26.12.18.23.01:
-1. Toi uu hoa sau WebView2 (Phuong an 1):
-   - Pre-render cac lop tinh & hao quang sang ra anh dem canvas (giam manh shadowBlur trong vong lap 60 FPS)
-     giup ha tai CPU/GPU ma van giu tron 60 FPS muot ma.
-   - Tu ngu dong WebView2 sau 20 giay an xuong khay he thong va tu nap lai hoi thoai khi mo cua so.
+CAC NANG CAP CHINH TRONG BAN 26.12.19.11.01:
+1. Sua triet de loi click icon tren thanh Taskbar khong thu gon duoc cua so:
+   - Tu dong gan co WS_MINIMIZEBOX | WS_SYSMENU (khong them vien trang cua so) cho cua so frameless
+     de bam truc tiep vao icon EDDIE tren Windows Taskbar la thu gon / khoi phuc ngay.
 
-2. AI Orb, vong tron duoi chan & Logo hex 'e' sat hinh mau:
-   - Logo luc giac chu 'e' khoi 3D lien mach dong bo o 4 vi tri (thanh ben, thanh tieu de, loi Orb, icon .ico).
-   - Qua cau 3D dia cau so nhieu lop chieu sau (nua sau quy dao -> cau luc dia + logo -> nua truoc quy dao + specular).
-   - Be 7 vong Holographic dong tam chuyen sac Cyan -> Tim hong chuan mau.
+2. Tich hop loc am thanh loa / video thoi gian thuc (WASAPI Loopback + STFT AEC):
+   - Doc truc tiep luong am thanh dang phat ra loa/tai nghe qua PyAudioWPatch (WASAPI Loopback).
+   - Tang 1 (VAD phan biet giong nguoi va tieng loa): tu hoc ty le ro am phong + dai giong noi 260-3400 Hz
+     de video YouTube/nhac khong kich hoat nham EDDIE ma van cho phep ban noi de goi ten.
+   - Tang 2 (Khu vong pho STFT): can chinh do tre truyen am trong phong bang FFT va tru pho tieng loa
+     truoc khi gui nhan dien giong noi (co cong tac & thanh cuong do trong Cai dat -> Dam thoai & Mic).
 
-3. Nen toi hon, nut Micro toi gian & bo nut Huy:
-   - Nen dark cosmic toi sau hon (#01030a / #020612), nut micro 52px phang toi gian.
-   - Xoa nut Huy ben canh micro; khi dang nghe chi can bam lai vao nut Micro de huy.
+3. Cai thien manh kha nang nhan dien & hieu lenh Tieng Anh:
+   - Bo thien lech dau tieng Viet khi noi tieng Anh; cham diem can bang theo tu vung thuc te Anh/Viet,
+     bo sung che do 'Song ngu (Uu tien Anh)' va mo rong day du lenh Tieng Anh tu nhien trong core/brain.py.
 
-4. Giam do tre goi ten EDDIE gan nhu tuc thi:
-   - Ngat cau goi ten 0.22s, dem 0.06s, chot som nhanh STT song ngu ngay khi 1 nhanh nghe thay EDDIE.
-
-5. Quan ly da man hinh & thu tu lop cua so (Z-order):
-   - Cua so YouTube o man hinh 2 giu nguyen man hinh, vi tri va kich thuoc khi mo video.
-   - Thu nho & phong to EDDIE giu nguyen ngay tren man hinh hien tai.
-   - Mo phan mem moi hien thi len TREN cua so EDDIE.
+4. Cai thien kha nang nghe tong the:
+   - Thu am chuan 16 kHz (32 ms/khung), loc thong cao (<100 Hz) TRUOC khi xet VAD, theo doi do on nen
+     bat doi xung va chuan hoa do lon RMS thuc te co chong vo tieng (khong bi tieng click chuot pha AGC).

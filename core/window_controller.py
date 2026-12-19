@@ -31,6 +31,10 @@ SWP_NOMOVE = 0x0002
 SWP_NOZORDER = 0x0004
 SWP_NOACTIVATE = 0x0010
 SWP_SHOWWINDOW = 0x0040
+SWP_FRAMECHANGED = 0x0020
+GWL_STYLE = -16
+WS_MINIMIZEBOX = 0x00020000
+WS_SYSMENU = 0x00080000
 MONITOR_DEFAULTTONEAREST = 2
 ASFW_ANY = -1
 
@@ -160,6 +164,39 @@ def ensure_not_topmost(hwnd: int) -> None:
         )
     except Exception:
         pass
+
+
+def enable_taskbar_minimize_style(hwnd: int) -> bool:
+    """Bật cờ WS_MINIMIZEBOX | WS_SYSMENU cho cửa sổ frameless (KHÔNG thêm WS_CAPTION)
+    để người dùng nhấp trực tiếp vào biểu tượng EDDIE trên thanh Windows Taskbar là thu gọn / khôi phục ngay!
+    """
+    if os.name != "nt" or not hwnd:
+        return False
+    try:
+        user32 = ctypes.windll.user32
+        h = int(hwnd)
+        if not user32.IsWindow(h):
+            return False
+
+        # Dùng GetWindowLongPtrW / SetWindowLongPtrW an toàn trên Windows 64-bit, dự phòng GetWindowLongW trên 32-bit
+        get_wl = getattr(user32, "GetWindowLongPtrW", user32.GetWindowLongW)
+        set_wl = getattr(user32, "SetWindowLongPtrW", user32.SetWindowLongW)
+        get_wl.argtypes = [wintypes.HWND, ctypes.c_int]
+        get_wl.restype = ctypes.c_ssize_t
+        set_wl.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+        set_wl.restype = ctypes.c_ssize_t
+
+        cur_style = int(get_wl(h, GWL_STYLE))
+        want_flags = WS_MINIMIZEBOX | WS_SYSMENU
+        if (cur_style & want_flags) != want_flags:
+            set_wl(h, GWL_STYLE, cur_style | want_flags)
+            user32.SetWindowPos(
+                h, 0, 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            )
+        return True
+    except Exception:
+        return False
 
 
 def get_monitor_info_for_hwnd(hwnd: int) -> Optional[Dict[str, Any]]:

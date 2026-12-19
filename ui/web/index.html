@@ -30,7 +30,7 @@
             <polygon points="32,57 32,46.8 45,39.2 54,35 54,44.5" fill="#2563eb"/>
           </svg>
         </div>
-        <span id="titlebar-text">EDDIE AI — Desktop Dashboard v26.12.18.23.01</span>
+        <span id="titlebar-text">EDDIE AI — Desktop Dashboard v26.12.19.11.01</span>
       </div>
       <div class="window-controls">
         <button class="win-btn" id="btn-win-min" title="Thu nhỏ">&#8211;</button>
@@ -445,6 +445,7 @@
                   <select class="form-select" id="quick-stt-select">
                     <option value="bilingual">Nghe: Song ngữ thông minh (Việt + Anh)</option>
                     <option value="bilingual_vi">Nghe: Song ngữ (Ưu tiên Việt)</option>
+                    <option value="bilingual_en">Nghe: Song ngữ (Ưu tiên Anh)</option>
                     <option value="vi-VN">Nghe: Tiếng Việt (vi-VN)</option>
                     <option value="en-US">Nghe: English (en-US)</option>
                   </select>
@@ -591,7 +592,7 @@
 
           <div class="settings-cat-version">
             <div><strong style="color:#67e8f9;">EDDIE Assistant</strong></div>
-            <div id="settings-version-label">Phiên bản v26.12.18.23.01</div>
+            <div id="settings-version-label">Phiên bản v26.12.19.11.01</div>
           </div>
         </aside>
 
@@ -764,14 +765,26 @@
                   <input class="form-range" type="range" id="set-mic-thresh" min="15" max="350" step="5" />
                 </div>
                 <div class="toggle-row">
-                  <span>Tự động khuếch đại thông minh khi gửi nhận diện (AGC 10x)</span>
+                  <span>Tự động khuếch đại thông minh theo độ lớn giọng nói (RMS AGC + chống vỡ tiếng)</span>
                   <label class="switch"><input type="checkbox" id="set-mic-agc" /><span class="slider"></span></label>
+                </div>
+                <div class="toggle-row">
+                  <span>Lọc âm thanh loa / video (WASAPI Loopback AEC — phân biệt giọng bạn và tiếng loa)</span>
+                  <label class="switch"><input type="checkbox" id="set-speaker-aec" /><span class="slider"></span></label>
+                </div>
+                <div class="range-row" id="speaker-aec-strength-row">
+                  <div class="range-label-line">
+                    <span>Cường độ khử tiếng loa / video YouTube (AEC)</span>
+                    <span class="range-val-badge" id="val-aec-strength">85%</span>
+                  </div>
+                  <input class="form-range" type="range" id="set-aec-strength" min="20" max="100" step="5" />
                 </div>
                 <div class="form-row" style="margin-top:8px;">
                   <label>Chế độ nhận diện giọng nói (Tiếng Việt / Tiếng Anh)</label>
                   <select class="form-select" id="set-stt-lang">
                     <option value="bilingual">Song ngữ thông minh (Việt + Anh, tự sửa từ khóa Anh)</option>
                     <option value="bilingual_vi">Song ngữ (Ưu tiên Tiếng Việt + từ khóa tiếng Anh)</option>
+                    <option value="bilingual_en">Song ngữ (Ưu tiên Tiếng Anh + hỗ trợ Việt)</option>
                     <option value="vi-VN">Chỉ Tiếng Việt (vi-VN)</option>
                     <option value="en-US">Chỉ Tiếng Anh (en-US)</option>
                   </select>

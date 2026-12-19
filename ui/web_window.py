@@ -40,7 +40,7 @@ from core.history_manager import HistoryManager
 from core.startup_manager import is_startup_enabled, set_startup_enabled
 from core.memory_optimizer import apply_webview2_memory_flags, trim_process_memory
 from core.system_monitor import SystemHardwareMonitor
-from core.window_controller import ensure_not_topmost, get_monitor_info_for_hwnd, get_window_placement_info, rect_center_in_rect
+from core.window_controller import enable_taskbar_minimize_style, ensure_not_topmost, get_monitor_info_for_hwnd, get_window_placement_info, rect_center_in_rect
 from core.updater import GitHubUpdater
 from core.version import APP_VERSION
 from core.voice import AVAILABLE_TTS_VOICES, VoiceEngine
@@ -211,6 +211,8 @@ class EddieWebBridge:
             auto_sensitivity=bool(self._config.get("mic_auto_sensitivity", True)),
             manual_threshold=float(self._config.get("mic_manual_threshold", 42)),
             sound_chime_enabled=bool(self._config.get("sound_chime_enabled", True)),
+            speaker_aec_enabled=bool(self._config.get("speaker_aec_enabled", True)),
+            speaker_aec_strength=int(self._config.get("speaker_aec_strength", 85)),
         )
 
     def _play_tts_in_webview(self, mp3_b64: str, output_device_name: str) -> bool:
@@ -324,7 +326,10 @@ class EddieWebBridge:
             self._push_status("idle", f"Hãy nói một câu lệnh ({hk})...", "Hệ thống: Sẵn sàng")
 
     def _on_started(self) -> None:
-        ensure_not_topmost(self._resolve_own_hwnd())
+        own_h = self._resolve_own_hwnd()
+        ensure_not_topmost(own_h)
+        enable_taskbar_minimize_style(own_h)
+        threading.Timer(0.35, lambda: enable_taskbar_minimize_style(self._resolve_own_hwnd())).start()
         """Khởi động các dịch vụ chạy nền sau khi cửa sổ WebView2 mở lên."""
         self._setup_tray()
         self._register_global_hotkeys()
@@ -490,6 +495,7 @@ class EddieWebBridge:
                         h = max(620, int(self._saved_min_placement.get("h", 760)))
                         user32.SetWindowPos(hwnd, 0, x, y, w, h, SWP_NOZORDER | SWP_SHOWWINDOW)
                 ensure_not_topmost(hwnd)
+                enable_taskbar_minimize_style(hwnd)
             else:
                 self._window.show()
                 self._window.restore()
@@ -518,10 +524,7 @@ class EddieWebBridge:
     def _quit_app(self) -> None:
         self._stop_metrics.set()
         self._cancel_hibernate_timer()
-        self._voice.stop_mic_test()
-        self._voice.stop_wake_word()
-        self._voice.cancel_listening()
-        self._voice.stop_speaking()
+        self._voice.shutdown_audio()
         if self._tray_icon is not None:
             try:
                 self._tray_icon.stop()
@@ -851,6 +854,8 @@ class EddieWebBridge:
             "mic_auto_sensitivity",
             "mic_manual_threshold",
             "sound_chime_enabled",
+            "speaker_aec_enabled",
+            "speaker_aec_strength",
         ):
             if k in payload:
                 self._config.set(k, payload[k], auto_save=False)
